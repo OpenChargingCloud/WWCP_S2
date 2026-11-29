@@ -52,6 +52,25 @@ namespace cloud.charging.open.protocols.S2.Tests.WebSockets
             return IPPort.Parse((UInt16) port);
         }
 
+        /// <summary>
+        /// Poll until the condition holds or <see cref="Wait"/> elapses (then fail). The RM sends its
+        /// ReceptionStatus for SelectControlType before it switches the control type (S2Session, step 5
+        /// of the receive pipeline), so the CEM's OK does not mean that the RM has switched yet.
+        /// </summary>
+        private static async Task WaitUntil(Func<Boolean> Condition, String Message)
+        {
+
+            var deadline = DateTimeOffset.UtcNow + Wait;
+
+            while (!Condition())
+            {
+                if (DateTimeOffset.UtcNow >= deadline)
+                    Assert.Fail(Message);
+                await Task.Delay(5);
+            }
+
+        }
+
         private static async Task<T> WaitFor<T>(TaskCompletionSource<T> Source)
             => await Source.Task.WaitAsync(Wait);
 
@@ -129,7 +148,7 @@ namespace cloud.charging.open.protocols.S2.Tests.WebSockets
 
             outcome = await cemSession.SendAndAwaitReceptionStatusAsync(new SelectControlType(ControlType.FillRateBasedControl));
             Assert.That(outcome.IsOK,                    Is.True, outcome.ReceptionStatus?.DiagnosticLabel);
-            Assert.That(rmSession.ActiveControlType,     Is.EqualTo(ControlType.FillRateBasedControl));
+            await WaitUntil(() => rmSession.ActiveControlType == ControlType.FillRateBasedControl, "the RM did not activate FRBC.");
 
             // permessage-deflate was negotiated on both ends.
             Assert.That(((S2WebSocketClientMedium) rmSession.Medium).Connection.PerMessageDeflate, Is.Not.Null);

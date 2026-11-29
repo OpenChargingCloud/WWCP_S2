@@ -102,6 +102,25 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
         private static async Task<T> WaitFor<T>(TaskCompletionSource<T> Source)
             => await Source.Task.WaitAsync(Wait);
 
+        /// <summary>
+        /// Poll until the condition holds or <see cref="Wait"/> elapses (then fail). The RM sends its
+        /// ReceptionStatus for SelectControlType before it switches the control type (S2Session, step 5
+        /// of the receive pipeline), so the CEM's OK does not mean that the RM has switched yet.
+        /// </summary>
+        private static async Task WaitUntil(Func<Boolean> Condition, String Message)
+        {
+
+            var deadline = DateTimeOffset.UtcNow + Wait;
+
+            while (!Condition())
+            {
+                if (DateTimeOffset.UtcNow >= deadline)
+                    Assert.Fail(Message);
+                await Task.Delay(5);
+            }
+
+        }
+
         #endregion
 
 
@@ -142,7 +161,7 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
             Assert.That(outcome.IsOK,              Is.True, outcome.ReceptionStatus?.DiagnosticLabel);
             Assert.That(cem.State,                 Is.EqualTo(S2SessionState.ControlTypeActivated));
             Assert.That(cem.ActiveControlType,     Is.EqualTo(ControlType.FillRateBasedControl));
-            Assert.That(rm.State,                  Is.EqualTo(S2SessionState.ControlTypeActivated));
+            await WaitUntil(() => rm.State == S2SessionState.ControlTypeActivated, "the RM did not activate FRBC.");
 
             // RM -> CEM: FRBC.SystemDescription
             var system = EVChargerSystemDescription();
@@ -257,13 +276,14 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
             await rm. StartAsync();
 
             await cem.SendAndAwaitReceptionStatusAsync(new SelectControlType(ControlType.FillRateBasedControl));
+            await WaitUntil(() => rm.State == S2SessionState.ControlTypeActivated, "the RM did not activate FRBC.");
             await rm. SendAndAwaitReceptionStatusAsync(EVChargerSystemDescription());
             Assert.That(cem.Registry.OperationModes, Is.Not.Empty);
 
             await cem.SendAndAwaitReceptionStatusAsync(new SelectControlType(ControlType.NoSelection));
             Assert.That(cem.State,                   Is.EqualTo(S2SessionState.WebSocketConnected));
             Assert.That(cem.ActiveControlType,       Is.Null);
-            Assert.That(rm.State,                    Is.EqualTo(S2SessionState.WebSocketConnected));
+            await WaitUntil(() => rm.State == S2SessionState.WebSocketConnected, "the RM did not deactivate FRBC.");
             Assert.That(cem.Registry.OperationModes, Is.Empty);
             Assert.That(rm.Registry.Instructions,    Is.Empty);
 
@@ -301,7 +321,7 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
 
             var nestedOutcome = await WaitFor(nested);
             Assert.That(nestedOutcome.IsOK,   Is.True, nestedOutcome.ReceptionStatus?.DiagnosticLabel);
-            Assert.That(rm.ActiveControlType, Is.EqualTo(ControlType.FillRateBasedControl));
+            await WaitUntil(() => rm.ActiveControlType == ControlType.FillRateBasedControl, "the RM did not activate FRBC.");
 
         }
 
@@ -602,6 +622,7 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
 
             await rm. SendAndAwaitReceptionStatusAsync(EVChargerDetails());   // declares no currency
             await cem.SendAndAwaitReceptionStatusAsync(new SelectControlType(ControlType.FillRateBasedControl));
+            await WaitUntil(() => rm.State == S2SessionState.ControlTypeActivated, "the RM did not activate FRBC.");
 
             var withCosts = new FRBC_OperationMode(OperationMode_Id.Parse("om1"),
                                                    [ new FRBC_OperationModeElement(new NumberRange(0, 100), new NumberRange(0, 0),
