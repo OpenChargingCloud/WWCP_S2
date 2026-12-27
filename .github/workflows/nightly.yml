@@ -27,8 +27,9 @@ concurrency:
 
 env:
   # The same pins as ci.yml — bump them there, they are copied here.
-  STYX_REF: cbc88e19b21a386804daa7a9f3751121b668ace8
-  HERMOD_REF: 67cf52e5b5e56e674d9ea27e0a1531441d304096
+  STYX_REF: 60fc2215f9097bcfb080029720019400d51fd578
+  HERMOD_REF: 48b0e6c20a13a39b89121b6cd638c779ee14d759
+  METROLOGICALCBOR_REF: 82cc7c108f2733ddebc15100ed0812ab5b57ce45
 
 jobs:
 
@@ -62,6 +63,13 @@ jobs:
           repository: Vanaheimr/Hermod
           ref: ${{ env.HERMOD_REF }}
           path: Hermod
+
+      # Styx's own sibling: Styx.csproj references ../../MetrologicalCBOR.NET.
+      - uses: actions/checkout@v7
+        with:
+          repository: Vanaheimr/MetrologicalCBOR.NET
+          ref: ${{ env.METROLOGICALCBOR_REF }}
+          path: MetrologicalCBOR.NET
 
       - name: Install .NET prerequisites (Debian container)
         if: runner.os == 'Linux'
@@ -156,6 +164,13 @@ jobs:
           repository: Vanaheimr/Hermod
           path: Hermod
 
+      # Styx's own sibling: Styx.csproj references ../../MetrologicalCBOR.NET.
+      - uses: actions/checkout@v7
+        id: metrologicalcbor
+        with:
+          repository: Vanaheimr/MetrologicalCBOR.NET
+          path: MetrologicalCBOR.NET
+
       - name: Install .NET prerequisites (Debian container)
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libicu76 libssl3t64 libstdc++6 tzdata
 
@@ -167,12 +182,13 @@ jobs:
         shell: bash
         run: |
           {
-            echo '## Styx and Hermod master'
+            echo '## Styx, Hermod and MetrologicalCBOR.NET master'
             echo
             echo '| Repository | Pinned in ci.yml | master tonight |'
             echo '|---|---|---|'
             echo "| Styx | ${STYX_REF} | ${{ steps.styx.outputs.commit }} |"
             echo "| Hermod | ${HERMOD_REF} | ${{ steps.hermod.outputs.commit }} |"
+            echo "| MetrologicalCBOR.NET | ${METROLOGICALCBOR_REF} | ${{ steps.metrologicalcbor.outputs.commit }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build against master

@@ -164,6 +164,10 @@ independent of the S2 JSON and S2 Connect versions it implements.
   pass 0 instead of 1, so every request is still sent exactly once and a retry stays WWCP S2's own decision. The pins
   move to Styx `cbc88e19` and Hermod `67cf52e5`; the test project takes JsonSchema.Net 9.7.0,
   Microsoft.Extensions.TimeProvider.Testing 11.0.1, Microsoft.NET.Test.Sdk 18.12.0 and NUnit3TestAdapter 6.3.1.
+- Follows Styx `47306f84`, which references MetrologicalCBOR.NET as a sibling directory: a checkout needs that
+  repository beside Styx, Hermod and WWCP S2, and CI and nightly pin it too (`82cc7c10`). The pins move to Styx
+  `60fc2215` and Hermod `48b0e6c2`, whose `WebSocketClient.Connect` may return no connection; `S2WebSocketClient` then
+  throws its `S2WebSocketConnectException` as for every other failed upgrade.
 
 ### Fixed
 

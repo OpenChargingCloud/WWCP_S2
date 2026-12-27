@@ -164,7 +164,9 @@ namespace cloud.charging.open.protocols.S2.WebSockets
 
             var (connection, httpResponse) = await Connect(CancellationToken: CancellationToken).ConfigureAwait(false);
 
-            if (httpResponse.HTTPStatusCode != HTTPStatusCode.SwitchingProtocols)
+            // Without a connection there is no 101 either; Hermod's signature says so since the
+            // connection of a failed attempt is null.
+            if (connection is null || httpResponse.HTTPStatusCode != HTTPStatusCode.SwitchingProtocols)
                 throw new S2WebSocketConnectException(httpResponse);
 
             var medium   = new S2WebSocketClientMedium(this, connection, logger);
