@@ -389,6 +389,48 @@ namespace cloud.charging.open.protocols.S2.Tests.Connect
 
         #endregion
 
+        #region SessionRequestReconnect_IsHonoured_EvenWhenTheServerClosesRightAfterIt()
+
+        /// <summary>
+        /// What AS2Node does when it unpairs: RECONNECT, then close. The client is still busy with an
+        /// earlier message. Its back-off is days long, so a second session means it saw the request.
+        /// </summary>
+        [Test]
+        [S2C("Reconnection.SessionRequest.RECONNECT")]
+        public async Task SessionRequestReconnect_IsHonoured_EvenWhenTheServerClosesRightAfterIt()
+        {
+
+            await using var fixture  = await SessionInitiationFixture.CreateAsync();
+            await using var client   = new ReconnectingSessionClient(fixture.Client, fixture.RM, fixture.CEM.Id,
+                                                                     new ReconnectStrategy(TimeSpan.FromDays(10), TimeSpan.FromDays(10)));
+
+            var observed = new Observations(client);
+
+            await StartAndWaitForTheFirstSessionAsync(fixture, client, observed);
+
+            var busy    = new TaskCompletionSource<Boolean>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var server  = ServerSessionAt(fixture, 0);
+
+            observed.Started[0].Session.On<SelectControlType>(async (session, message, ct) => {
+                busy.TrySetResult(true);
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return null;
+            });
+
+            await server.SendAsync(new SelectControlType(ControlType.FillRateBasedControl));
+            await busy.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            await server.SendAsync(new SessionRequest(SessionRequestType.Reconnect, "unpaired"));
+            await server.CloseAsync(new S2CloseReason("unpaired", true));
+
+            await WaitUntilAsync(() => observed.Started.Count == 2, "the second session");
+
+            await client.StopAsync();
+
+        }
+
+        #endregion
+
         #region SessionRequestTerminate_ClientClosesAndReconnectsWithBackOff()
 
         [Test]

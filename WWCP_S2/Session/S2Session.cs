@@ -60,6 +60,13 @@ namespace cloud.charging.open.protocols.S2.Session
         /// </summary>
         private          S2CloseReason?                                         pendingCloseReason;
 
+        /// <summary>
+        /// The first SessionRequest of the peer, noted when it arrives and not when it is processed:
+        /// the peer may close the medium right after it, which ends the receive loop.
+        /// </summary>
+        private          SessionRequest?                                        sessionRequest;
+        private          Int32                                                  sessionRequestRaised;
+
         #endregion
 
         #region Properties
@@ -136,6 +143,13 @@ namespace cloud.charging.open.protocols.S2.Session
         public Boolean               IsConnected
             => State is S2SessionState.AwaitingHandshake or S2SessionState.WebSocketConnected or S2SessionState.ControlTypeActivated;
 
+        /// <summary>
+        /// The SessionRequest the peer sent, if any. Known before <see cref="OnClosed"/> is raised,
+        /// however the session ends.
+        /// </summary>
+        internal SessionRequest?     ReceivedSessionRequest
+            => Volatile.Read(ref sessionRequest);
+
         #endregion
 
         #region Events
@@ -162,6 +176,7 @@ namespace cloud.charging.open.protocols.S2.Session
 
         /// <summary>
         /// Raised when the peer sent a SessionRequest; the session closes the medium afterwards.
+        /// Also raised when the peer closed the medium itself right after its request.
         /// </summary>
         public event OnS2SessionRequestDelegate?            OnSessionRequest;
 
@@ -527,6 +542,9 @@ namespace cloud.charging.open.protocols.S2.Session
 
             }
 
+            if (message is SessionRequest request)
+                Interlocked.CompareExchange(ref sessionRequest, request, null);
+
             try
             {
                 await inbound.Writer.WriteAsync(message, cancellation.Token).ConfigureAwait(false);
@@ -540,8 +558,42 @@ namespace cloud.charging.open.protocols.S2.Session
 
         private async Task OnMediumClosed(IS2Medium      Medium,
                                           S2CloseReason  Reason)
+        {
 
-            => await CloseAsync(Volatile.Read(ref pendingCloseReason) ?? Reason with { IsLocal = false }).ConfigureAwait(false);
+            // A SessionRequest the receive loop did not get to yet: closing ends that loop.
+            if (ReceivedSessionRequest is SessionRequest request && MayReceive(request))
+                await OnSessionRequestReceivedAsync(request, CancellationToken.None).ConfigureAwait(false);
+
+            await CloseAsync(Volatile.Read(ref pendingCloseReason) ?? Reason with { IsLocal = false }).ConfigureAwait(false);
+
+        }
+
+        private Boolean MayReceive(IS2Message Message)
+        {
+            lock (stateLock)
+            {
+                return S2MessageRules.Check(Message.MessageType, PeerRole, Mode, State, ActiveControlType) == S2RuleVerdict.Allowed;
+            }
+        }
+
+        /// <summary>
+        /// Report the SessionRequest of the peer and close the session. The receive loop and the
+        /// closing medium may both get here: the request is reported once, with one close reason.
+        /// </summary>
+        private async Task OnSessionRequestReceivedAsync(SessionRequest     Request,
+                                                         CancellationToken  CancellationToken)
+        {
+
+            Interlocked.CompareExchange(ref pendingCloseReason,
+                                        new S2CloseReason($"The peer requested {Request.Request}: {Request.DiagnosticLabel}", true),
+                                        null);
+
+            if (Interlocked.Exchange(ref sessionRequestRaised, 1) == 0)
+                await OnSessionRequest.InvokeAllAsync(handler => handler(Timestamp.Now, this, Request), logger).ConfigureAwait(false);
+
+            await CloseAsync(pendingCloseReason, CancellationToken).ConfigureAwait(false);
+
+        }
 
 
         private async Task ConsumeAsync()
@@ -692,6 +744,10 @@ namespace cloud.charging.open.protocols.S2.Session
 
             if (status == ReceptionStatusValue.OK)
                 await AfterReceivedAsync(Message, CancellationToken).ConfigureAwait(false);
+
+            // A SessionRequest a handler rejected is none the session has to follow.
+            else if (Message is SessionRequest rejected)
+                Interlocked.CompareExchange(ref sessionRequest, null, rejected);
 
             #endregion
 
@@ -863,8 +919,7 @@ namespace cloud.charging.open.protocols.S2.Session
                     break;
 
                 case SessionRequest request:
-                    await OnSessionRequest.InvokeAllAsync(handler => handler(Timestamp.Now, this, request), logger).ConfigureAwait(false);
-                    await CloseAsync(new S2CloseReason($"The peer requested {request.Request}: {request.DiagnosticLabel}", true), CancellationToken).ConfigureAwait(false);
+                    await OnSessionRequestReceivedAsync(request, CancellationToken).ConfigureAwait(false);
                     break;
 
                 case RevokeObject revoke:

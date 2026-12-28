@@ -338,8 +338,7 @@ namespace cloud.charging.open.protocols.S2.Connect
 
                     // Observe the session before anybody else learns about it, so that no close
                     // or session request is missed.
-                    var closed              = new TaskCompletionSource<S2CloseReason>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    var reconnectRequested  = false;
+                    var closed = new TaskCompletionSource<S2CloseReason>(TaskCreationOptions.RunContinuationsAsynchronously);
 
                     session.Session.OnClosed         += (timestamp, s2Session, closeReason) => {
                                                             closed.TrySetResult(closeReason);
@@ -349,10 +348,7 @@ namespace cloud.charging.open.protocols.S2.Connect
                     session.Session.OnSessionRequest += async (timestamp, s2Session, request) => {
 
                                                             if (request.Request == SessionRequestType.Reconnect)
-                                                            {
-                                                                reconnectRequested = true;
                                                                 await s2Session.CloseAsync(new S2CloseReason("SessionRequest RECONNECT received", true)).ConfigureAwait(false);
-                                                            }
 
                                                             else if (request.Request == SessionRequestType.Terminate)
                                                                 await s2Session.CloseAsync(new S2CloseReason("SessionRequest TERMINATE received", true)).ConfigureAwait(false);
@@ -387,7 +383,9 @@ namespace cloud.charging.open.protocols.S2.Connect
                     if (CancellationToken.IsCancellationRequested)
                         break;
 
-                    if (reconnectRequested)
+                    // Asked of the session rather than noted in the handler above: the session knows it
+                    // even when the request arrived before that handler was registered.
+                    if (session.Session.ReceivedSessionRequest?.Request == SessionRequestType.Reconnect)
                     {
                         logger?.LogInformation("S2 reconnecting client: reconnecting immediately as requested by the server.");
                         continue;

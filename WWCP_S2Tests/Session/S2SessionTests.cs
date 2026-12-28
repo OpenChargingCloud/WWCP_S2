@@ -578,6 +578,82 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
 
         }
 
+        /// <summary>
+        /// The peer sends its SessionRequest and closes at once, while an earlier message is still being
+        /// processed: the close must not overtake the request.
+        /// </summary>
+        [TestCase("RECONNECT")]
+        [TestCase("TERMINATE")]
+        public async Task SessionRequest_IsReported_EvenWhenThePeerClosesRightAfterIt(String Request)
+        {
+
+            var (cem, rm, clock) = CreatePair();
+            await using var cemDisposal = cem;
+            await using var rmDisposal  = rm;
+
+            var busy = new TaskCompletionSource<Boolean>(TaskCreationOptions.RunContinuationsAsynchronously);
+            cem.On<PowerMeasurement>(async (s, m, ct) => {
+                busy.TrySetResult(true);
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return null;
+            });
+
+            var events = new System.Collections.Concurrent.ConcurrentQueue<String>();
+            var closed = new TaskCompletionSource<S2CloseReason>(TaskCreationOptions.RunContinuationsAsynchronously);
+            cem.OnSessionRequest += (ts, s, request) => { events.Enqueue("request " + request.Request); return Task.CompletedTask; };
+            cem.OnClosed         += (ts, s, reason)  => { events.Enqueue("closed"); closed.TrySetResult(reason); return Task.CompletedTask; };
+
+            await cem.StartAsync();
+            await rm. StartAsync();
+
+            await rm.SendAsync(new PowerMeasurement(clock.GetUtcNow(), [ new PowerValue(CommodityQuantity.ElectricPowerL1, 1) ]));
+            await WaitFor(busy);
+
+            await rm.SendAsync(new SessionRequest(SessionRequestType.Parse(Request), "maintenance"));
+            await rm.CloseAsync(new S2CloseReason("The RM hung up.", true));
+
+            var reason = await WaitFor(closed);
+            Assert.That(events,             Is.EqualTo(new[] { "request " + Request, "closed" }));
+            Assert.That(reason.Description, Is.EqualTo($"The peer requested {Request}: maintenance"));
+
+        }
+
+        /// <summary>
+        /// Whether the receive loop or the closing medium gets to the SessionRequest first is open here:
+        /// it is reported exactly once either way, and with the same close reason.
+        /// </summary>
+        [Test]
+        public async Task SessionRequest_IsReportedExactlyOnce_WhoeverIsFaster()
+        {
+
+            for (var i = 0; i < 200; i++)
+            {
+
+                var (cem, rm, _) = CreatePair();
+                await using var cemDisposal = cem;
+                await using var rmDisposal  = rm;
+
+                var requests = 0;
+                var closed   = new TaskCompletionSource<S2CloseReason>(TaskCreationOptions.RunContinuationsAsynchronously);
+                cem.OnSessionRequest += (ts, s, request) => { Interlocked.Increment(ref requests); return Task.CompletedTask; };
+                cem.OnClosed         += (ts, s, reason)  => { closed.TrySetResult(reason);         return Task.CompletedTask; };
+
+                await cem.StartAsync();
+                await rm. StartAsync();
+
+                await rm.SendAsync(new SessionRequest(SessionRequestType.Terminate, "done"));
+                await rm.CloseAsync(new S2CloseReason("The RM hung up.", true));
+
+                var reason = await WaitFor(closed);
+                await cem.DisposeAsync();   // waits for the receive loop
+
+                Assert.That(Volatile.Read(ref requests), Is.EqualTo(1), $"round {i}");
+                Assert.That(reason.Description,          Is.EqualTo("The peer requested TERMINATE: done"), $"round {i}");
+
+            }
+
+        }
+
         private sealed class TimingOutControlTypeHandler : IS2ControlTypeHandler
         {
 

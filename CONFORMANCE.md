@@ -32,14 +32,14 @@ reference implementations in
 | [LongPolling](#longpolling) | 19 | 44 |
 | [Pairing](#pairing) | 64 | 205 |
 | [PairingToken](#pairingtoken) | 2 | 16 |
-| [Reconnection](#reconnection) | 9 | 19 |
+| [Reconnection](#reconnection) | 9 | 20 |
 | [Registry](#registry) | 13 | 62 |
 | [Rules](#rules) | 30 | 34 |
 | [SessionInitiation](#sessioninitiation) | 35 | 81 |
 | [Store](#store) | 1 | 1 |
 | [Unpairing](#unpairing) | 7 | 23 |
 | [Versioning](#versioning) | 2 | 11 |
-| **Total** | **220** | **590** |
+| **Total** | **220** | **591** |
 
 ## ChallengeResponse
 
@@ -473,6 +473,7 @@ reference implementations in
 | `Reconnection.NotPaired` | `Connect.ReconnectingSessionClientTests.NotPaired_StopsWithNotPaired` |
 | `Reconnection.SessionInitiation` | `Connect.ReconnectingSessionClientTests.Start_OpensASession_AndStop_ClosesIt` |
 | `Reconnection.SessionRequest.RECONNECT` | `Connect.ReconnectingSessionClientTests.SessionRequestReconnect_ClientClosesAndReconnectsImmediately` |
+| `Reconnection.SessionRequest.RECONNECT` | `Connect.ReconnectingSessionClientTests.SessionRequestReconnect_IsHonoured_EvenWhenTheServerClosesRightAfterIt` |
 | `Reconnection.SessionRequest.TERMINATE` | `Connect.ReconnectingSessionClientTests.SessionRequestTerminate_ClientClosesAndReconnectsWithBackOff` |
 | `Reconnection.Stop` | `Connect.ReconnectingSessionClientTests.ServerShutDown_AttemptsFailWithGrowingBackOff_UntilStopped` |
 | `Reconnection.Stop` | `Connect.ReconnectingSessionClientTests.Start_OpensASession_AndStop_ClosesIt` |
