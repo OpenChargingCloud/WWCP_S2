@@ -182,6 +182,13 @@ independent of the S2 JSON and S2 Connect versions it implements.
   the `longpollingUrl` and the registry's `pairingUrl`); of the `initiateSessionUrl` only its example has one. The URLs
   this library writes keep the slash. Found with the S2 CEM library of the ElaadNL Residential Flexibility initiative,
   which sends `…/api/s2_pebc/connection`.
+- `S2Session.OnClosed` reports why the session closed itself even when the peer is faster. After a handler threw, or
+  when a plain-mode RM offered no common version, the session told the peer first and closed second; a peer that closed
+  the medium in between replaced the reason with its own, and the failed handler was no longer visible in it.
+- A handler that throws an `OperationCanceledException` of its own, such as the timeout of an HTTP request, no longer
+  stops `S2Session` silently. The session took it for its own cancellation and ended the receive loop, but stayed
+  connected and answered nothing any more. It is a failed handler now: `PERMANENT_ERROR`, then the session closes. The
+  same holds for a control-type handler that times out while it is activated.
 
 ### Fixed (after the phase 0–3 code review)
 

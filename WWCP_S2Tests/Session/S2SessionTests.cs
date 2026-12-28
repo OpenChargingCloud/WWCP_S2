@@ -440,6 +440,161 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
 
         }
 
+        /// <summary>
+        /// The peer closes on our PERMANENT_ERROR before we get to it ourselves: the session still
+        /// reports the failed handler, not the peer's reaction to it.
+        /// </summary>
+        [Test]
+        public async Task HandlerException_IsTheCloseReason_EvenWhenThePeerClosesFirst()
+        {
+
+            var (cem, rm, clock) = CreatePair();
+            await using var cemDisposal = cem;
+            await using var rmDisposal  = rm;
+
+            cem.On<PowerMeasurement>((s, m, ct) => throw new InvalidOperationException("boom"));
+
+            var closed = new TaskCompletionSource<S2CloseReason>(TaskCreationOptions.RunContinuationsAsynchronously);
+            cem.OnClosed += (ts, s, reason) => { closed.TrySetResult(reason); return Task.CompletedTask; };
+
+            // Hold the CEM right after its PERMANENT_ERROR is on the wire, until the RM has closed.
+            var peerWasFirst = false;
+            cem.OnMessageSent += async (ts, s, message, result) => {
+                if (message is ReceptionStatus status && status.Status == ReceptionStatusValue.PermanentError)
+                {
+                    await WaitFor(closed);
+                    Volatile.Write(ref peerWasFirst, true);
+                }
+            };
+
+            await cem.StartAsync();
+            await rm. StartAsync();
+
+            await rm.SendAndAwaitReceptionStatusAsync(new PowerMeasurement(clock.GetUtcNow(), [ new PowerValue(CommodityQuantity.ElectricPowerL1, 1) ]));
+
+            var reason = await WaitFor(closed);
+            await WaitUntil(() => Volatile.Read(ref peerWasFirst), "The CEM closed by itself: the test did not produce the order it is about.");
+
+            Assert.That(reason.Description, Is.EqualTo("A handler for 'PowerMeasurement' failed."));
+            Assert.That(reason.IsLocal,     Is.True);
+            Assert.That(cem.State,          Is.EqualTo(S2SessionState.Disconnected));
+
+        }
+
+        /// <summary>
+        /// A handler's own timeout (e.g. of an HTTP request) is an OperationCanceledException too, but
+        /// not a cancellation of this session: it is a failed handler like any other. It used to end
+        /// the consumer loop, and the session stayed connected without answering anything any more.
+        /// </summary>
+        [Test]
+        public async Task HandlerTimeout_IsAFailedHandler_NotACancelledSession()
+        {
+
+            var (cem, rm, clock) = CreatePair();
+            await using var cemDisposal = cem;
+            await using var rmDisposal  = rm;
+
+            cem.On<PowerMeasurement>((s, m, ct) => throw new TaskCanceledException("The HTTP request timed out."));
+
+            var closed = new TaskCompletionSource<S2CloseReason>(TaskCreationOptions.RunContinuationsAsynchronously);
+            cem.OnClosed += (ts, s, reason) => { closed.TrySetResult(reason); return Task.CompletedTask; };
+
+            await cem.StartAsync();
+            await rm. StartAsync();
+
+            // The clock is fake, so an unanswered message would never time out by itself.
+            var outcome = await rm.SendAndAwaitReceptionStatusAsync(new PowerMeasurement(clock.GetUtcNow(), [ new PowerValue(CommodityQuantity.ElectricPowerL1, 1) ])).WaitAsync(Wait);
+            Assert.That(outcome.ReceptionStatus?.Status, Is.EqualTo(ReceptionStatusValue.PermanentError));
+
+            var reason = await WaitFor(closed);
+            Assert.That(reason.Description, Is.EqualTo("A handler for 'PowerMeasurement' failed."));
+            Assert.That(cem.State,          Is.EqualTo(S2SessionState.Disconnected));
+
+        }
+
+        /// <summary>
+        /// The same for a control-type handler: its timeout while being activated closes the session.
+        /// </summary>
+        [Test]
+        public async Task ControlTypeHandlerTimeout_ClosesTheSession()
+        {
+
+            var (cem, rm, _) = CreatePair();
+            await using var cemDisposal = cem;
+            await using var rmDisposal  = rm;
+
+            rm.RegisterControlType(new TimingOutControlTypeHandler());
+
+            var closed = new TaskCompletionSource<S2CloseReason>(TaskCreationOptions.RunContinuationsAsynchronously);
+            rm.OnClosed += (ts, s, reason) => { closed.TrySetResult(reason); return Task.CompletedTask; };
+
+            await cem.StartAsync();
+            await rm. StartAsync();
+
+            await cem.SendAsync(new SelectControlType(ControlType.FillRateBasedControl));
+
+            var reason = await WaitFor(closed);
+            Assert.That(reason.Description, Does.Contain("SelectControlType"));
+            Assert.That(reason.Exception,   Is.InstanceOf<TaskCanceledException>());
+            Assert.That(rm.State,           Is.EqualTo(S2SessionState.Disconnected));
+
+        }
+
+        /// <summary>
+        /// A handler cancelled because the session closes is no failed handler: nothing is sent, and
+        /// the reason stays the one the session was closed with.
+        /// </summary>
+        [Test]
+        public async Task HandlerCancelledByClosingTheSession_IsNotAFailedHandler()
+        {
+
+            var (cem, rm, clock) = CreatePair();
+            await using var cemDisposal = cem;
+            await using var rmDisposal  = rm;
+
+            var running = new TaskCompletionSource<Boolean>(TaskCreationOptions.RunContinuationsAsynchronously);
+            cem.On<PowerMeasurement>(async (s, m, ct) => {
+                running.TrySetResult(true);
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return null;
+            });
+
+            var reasons = new List<S2CloseReason>();
+            var sent    = new List<IS2Message>();
+            cem.OnClosed      += (ts, s, reason)          => { reasons.Add(reason);  return Task.CompletedTask; };
+            cem.OnMessageSent += (ts, s, message, result) => { sent.   Add(message); return Task.CompletedTask; };
+
+            await cem.StartAsync();
+            await rm. StartAsync();
+
+            await rm.SendAsync(new PowerMeasurement(clock.GetUtcNow(), [ new PowerValue(CommodityQuantity.ElectricPowerL1, 1) ]));
+            await WaitFor(running);
+
+            await cem.CloseAsync(new S2CloseReason("The CEM is shutting down.", true));
+            await cem.DisposeAsync();   // waits for the consumer loop
+
+            Assert.That(reasons.Select(reason => reason.Description), Is.EqualTo(new[] { "The CEM is shutting down." }));
+            Assert.That(sent,                                         Is.Empty);
+
+        }
+
+        private sealed class TimingOutControlTypeHandler : IS2ControlTypeHandler
+        {
+
+            public ControlType ControlType
+                => ControlType.FillRateBasedControl;
+
+            public IDisposable RegisterHandlers(S2Session Session)
+                => new CancellationTokenSource();
+
+            public Task ActivateAsync(S2Session Session, CancellationToken CancellationToken)
+                => throw new TaskCanceledException("The HTTP request timed out.");
+
+            public Task DeactivateAsync(S2Session Session, CancellationToken CancellationToken)
+                => Task.CompletedTask;
+
+        }
+
         #endregion
 
         #region Plain mode handshake
@@ -538,6 +693,47 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
 
             await WaitFor(closed);
             Assert.That(cem.State, Is.EqualTo(S2SessionState.Disconnected));
+
+        }
+
+        /// <summary>
+        /// The RM closes on our SessionRequest TERMINATE before we get to it ourselves: the session
+        /// still reports the missing common version.
+        /// </summary>
+        [Test]
+        public async Task PlainMode_NoCommonVersion_IsTheCloseReason_EvenWhenThePeerClosesFirst()
+        {
+
+            var (a, b)  = InMemoryS2Medium.CreatePair();
+            await using var m1 = a;
+            await using var m2 = b;
+
+            var cem = new S2Session(a, new S2SessionOptions { Role = EnergyManagementRole.CEM, Mode = S2SessionMode.Plain, SupportedVersions = [ "v1.0.0" ] });
+            await using var cemDisposal = cem;
+
+            var closed = new TaskCompletionSource<S2CloseReason>(TaskCreationOptions.RunContinuationsAsynchronously);
+            cem.OnClosed += (ts, s, reason) => { closed.TrySetResult(reason); return Task.CompletedTask; };
+
+            // The peer closes while the CEM is held right after its SessionRequest is on the wire.
+            var peerWasFirst = false;
+            cem.OnMessageSent += async (ts, s, message, result) => {
+                if (message is SessionRequest)
+                {
+                    await b.CloseAsync(new S2CloseReason("The RM hung up.", true));
+                    await WaitFor(closed);
+                    Volatile.Write(ref peerWasFirst, true);
+                }
+            };
+
+            await cem.StartAsync();
+            await b.SendAsync(new Handshake(EnergyManagementRole.RM, [ "9.9.9" ]).ToJSON().ToString());
+
+            var reason = await WaitFor(closed);
+            await WaitUntil(() => Volatile.Read(ref peerWasFirst), "The CEM closed by itself: the test did not produce the order it is about.");
+
+            Assert.That(reason.Description, Is.EqualTo("No common S2 JSON version."));
+            Assert.That(reason.IsLocal,     Is.True);
+            Assert.That(cem.State,          Is.EqualTo(S2SessionState.Disconnected));
 
         }
 

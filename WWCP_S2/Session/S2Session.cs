@@ -54,6 +54,12 @@ namespace cloud.charging.open.protocols.S2.Session
         private          IDisposable?                                           activeHandlerRegistration;
         private          Int32                                                  closed;
 
+        /// <summary>
+        /// Why this session is about to close itself, set before the peer is told: the peer may
+        /// close the medium on that very message before this session gets to it.
+        /// </summary>
+        private          S2CloseReason?                                         pendingCloseReason;
+
         #endregion
 
         #region Properties
@@ -160,7 +166,8 @@ namespace cloud.charging.open.protocols.S2.Session
         public event OnS2SessionRequestDelegate?            OnSessionRequest;
 
         /// <summary>
-        /// Raised once when the session was closed.
+        /// Raised once when the session was closed. When this session decided to close and told the
+        /// peer so, the reason is its own, even if the peer was the first to close the medium.
         /// </summary>
         public event OnS2SessionClosedDelegate?             OnClosed;
 
@@ -534,7 +541,7 @@ namespace cloud.charging.open.protocols.S2.Session
         private async Task OnMediumClosed(IS2Medium      Medium,
                                           S2CloseReason  Reason)
 
-            => await CloseAsync(Reason with { IsLocal = false }).ConfigureAwait(false);
+            => await CloseAsync(Volatile.Read(ref pendingCloseReason) ?? Reason with { IsLocal = false }).ConfigureAwait(false);
 
 
         private async Task ConsumeAsync()
@@ -550,7 +557,7 @@ namespace cloud.charging.open.protocols.S2.Session
                     {
                         await DispatchAsync(message, cancellation.Token).ConfigureAwait(false);
                     }
-                    catch (OperationCanceledException)
+                    catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
                     {
                         break;
                     }
@@ -638,7 +645,8 @@ namespace cloud.charging.open.protocols.S2.Session
                         }
 
                     }
-                    catch (OperationCanceledException)
+                    // Only the session's own cancellation: a handler's timeout is a failed handler.
+                    catch (OperationCanceledException) when (CancellationToken.IsCancellationRequested)
                     {
                         throw;
                     }
@@ -659,6 +667,14 @@ namespace cloud.charging.open.protocols.S2.Session
 
             #region 4. Exactly one ReceptionStatus
 
+            var handlerFailed = handlerThrew
+                                    ? new S2CloseReason($"A handler for '{Message.MessageType}' failed.", true)
+                                    : null;
+
+            // The peer closes on a PERMANENT_ERROR, possibly before step 5 does.
+            if (handlerFailed is not null)
+                Volatile.Write(ref pendingCloseReason, handlerFailed);
+
             if (messageWithId is not null)
                 await SendReceptionStatusAsync(new ReceptionStatus(messageWithId.MessageId, status, diagnostic), CancellationToken).ConfigureAwait(false);
 
@@ -668,9 +684,9 @@ namespace cloud.charging.open.protocols.S2.Session
 
             #region 5. Bookkeeping and follow-up messages
 
-            if (handlerThrew)
+            if (handlerFailed is not null)
             {
-                await CloseAsync(new S2CloseReason($"A handler for '{Message.MessageType}' failed.", true), CancellationToken).ConfigureAwait(false);
+                await CloseAsync(handlerFailed, CancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -959,11 +975,15 @@ namespace cloud.charging.open.protocols.S2.Session
                                   ? String.Join(", ", Handshake.SupportedProtocolVersions)
                                   : "(none)";
 
+                // The RM closes on a TERMINATE, possibly before this session does.
+                var noCommonVersion = new S2CloseReason("No common S2 JSON version.", true);
+                Volatile.Write(ref pendingCloseReason, noCommonVersion);
+
                 await SendAsync(new SessionRequest(SessionRequestType.Terminate,
                                                    $"No common S2 JSON version: RM offers {offered}, CEM supports {String.Join(", ", Options.SupportedVersions)}."),
                                 CancellationToken).ConfigureAwait(false);
 
-                await CloseAsync(new S2CloseReason("No common S2 JSON version.", true), CancellationToken).ConfigureAwait(false);
+                await CloseAsync(noCommonVersion, CancellationToken).ConfigureAwait(false);
                 return;
 
             }
