@@ -316,10 +316,12 @@ behind that decision is recorded as D13 in PLAN.md and guarded by a test.
 
 ## Building
 
-The solution references Styx and Hermod as sibling directories, and Styx in turn MetrologicalCBOR.NET:
+The solution references Styx and Hermod as sibling directories, Styx in turn MetrologicalCBOR.NET, and
+Hermod TOTP.NET:
 
 ```
 <parent>/MetrologicalCBOR.NET/MetrologicalCBOR/MetrologicalCBOR.csproj
+<parent>/TOTP.NET/TOTP/TOTP.csproj
 <parent>/Styx/Styx/Styx.csproj
 <parent>/Hermod/Hermod/Hermod.csproj
 <parent>/WWCP_S2/WWCP_S2.slnx
@@ -327,6 +329,7 @@ The solution references Styx and Hermod as sibling directories, and Styx in turn
 
 ```bash
 git clone https://github.com/Vanaheimr/MetrologicalCBOR.NET
+git clone https://github.com/Vanaheimr/TOTP.NET
 git clone https://github.com/Vanaheimr/Styx
 git clone https://github.com/Vanaheimr/Hermod
 git clone https://github.com/OpenChargingCloud/WWCP_S2

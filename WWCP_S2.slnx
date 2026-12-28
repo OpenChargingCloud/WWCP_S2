@@ -5,6 +5,7 @@
     <Project Path="../MetrologicalCBOR.NET/MetrologicalCBOR/MetrologicalCBOR.csproj" />
     <Project Path="../Styx/Styx/Styx.csproj" />
     <Project Path="../Styx/StyxTests/StyxTests.csproj" />
+    <Project Path="../TOTP.NET/TOTP/TOTP.csproj" />
   </Folder>
   <Project Path="WWCP_S2/WWCP_S2.csproj" />
   <Project Path="WWCP_S2Tests/WWCP_S2Tests.csproj" Id="082956d5-d859-4034-a2a7-0853b7ae5005" />

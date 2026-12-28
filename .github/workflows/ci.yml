@@ -27,9 +27,10 @@ concurrency:
 
 # PLAN.md, D12: Styx and Hermod are checked out as sibling directories, because
 # WWCP_S2.csproj references ..\..\Styx\Styx\Styx.csproj and ..\..\Hermod\Hermod\Hermod.csproj.
-# MetrologicalCBOR.NET stands beside them because Styx references it the same way.
+# MetrologicalCBOR.NET and TOTP.NET stand beside them because Styx and Hermod reference them
+# the same way.
 #
-# All three are PINNED here, which is where this gate deliberately differs from Hermod's
+# All four are PINNED here, which is where this gate deliberately differs from Hermod's
 # and Styx's own: those build against each other's master and treat a breaking change
 # upstream as an honest red. This repository is downstream of work that is still being
 # written — the Multicast DNS/DNS-SD implementation of phase 9 and the WebSocket message
@@ -79,9 +80,9 @@ jobs:
       - name: Read the pins
         shell: bash
         run: |
-          pins=$(tr -d '\r' < WWCP_S2/.github/pins.env | grep -E '^(STYX|HERMOD|METROLOGICALCBOR)_REF=[0-9a-f]{40}$' || true)
-          if [ "$(printf '%s\n' "$pins" | cut -d= -f1 | sort -u | grep -c .)" -ne 3 ]; then
-            echo "::error::.github/pins.env must pin STYX_REF, HERMOD_REF and METROLOGICALCBOR_REF to full commit SHAs."
+          pins=$(tr -d '\r' < WWCP_S2/.github/pins.env | grep -E '^(STYX|HERMOD|METROLOGICALCBOR|TOTP)_REF=[0-9a-f]{40}$' || true)
+          if [ "$(printf '%s\n' "$pins" | cut -d= -f1 | sort -u | grep -c .)" -ne 4 ]; then
+            echo "::error::.github/pins.env must pin STYX_REF, HERMOD_REF, METROLOGICALCBOR_REF and TOTP_REF to full commit SHAs."
             exit 1
           fi
           printf '%s\n' "$pins" | tee -a "$GITHUB_ENV"
@@ -104,6 +105,13 @@ jobs:
           repository: Vanaheimr/MetrologicalCBOR.NET
           ref: ${{ env.METROLOGICALCBOR_REF }}
           path: MetrologicalCBOR.NET
+
+      # Hermod's own sibling: Hermod.csproj references ../../TOTP.NET.
+      - uses: actions/checkout@v7
+        with:
+          repository: Vanaheimr/TOTP.NET
+          ref: ${{ env.TOTP_REF }}
+          path: TOTP.NET
 
       # The bare debian:13 container needs the .NET runtime prerequisites before
       # setup-dotnet installs the SDK: curl for the dotnet-install script itself,
@@ -198,7 +206,7 @@ jobs:
 
           echo "Dependencies:"
           unzip -p "$package" '*.nuspec' | sed -n '/<dependencies>/,/<\/dependencies>/p'
-          if unzip -p "$package" '*.nuspec' | grep -E 'dependency id="(Styx|org\.GraphDefined\.Vanaheimr\.Hermod|MetrologicalCBOR|org\.GraphDefined\.Vanaheimr\.MetrologicalCBOR)"'; then
+          if unzip -p "$package" '*.nuspec' | grep -E 'dependency id="(Styx|org\.GraphDefined\.Vanaheimr\.Hermod|MetrologicalCBOR|org\.GraphDefined\.Vanaheimr\.MetrologicalCBOR|TOTP|org\.GraphDefined\.Vanaheimr\.TOTP)"'; then
             echo "::error::The package declares an unpublished sibling project as a NuGet dependency; see the comment above this step in ci.yml."
             exit 1
           fi

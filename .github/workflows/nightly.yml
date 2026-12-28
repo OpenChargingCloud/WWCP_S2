@@ -52,9 +52,9 @@ jobs:
       - name: Read the pins
         shell: bash
         run: |
-          pins=$(tr -d '\r' < WWCP_S2/.github/pins.env | grep -E '^(STYX|HERMOD|METROLOGICALCBOR)_REF=[0-9a-f]{40}$' || true)
-          if [ "$(printf '%s\n' "$pins" | cut -d= -f1 | sort -u | grep -c .)" -ne 3 ]; then
-            echo "::error::.github/pins.env must pin STYX_REF, HERMOD_REF and METROLOGICALCBOR_REF to full commit SHAs."
+          pins=$(tr -d '\r' < WWCP_S2/.github/pins.env | grep -E '^(STYX|HERMOD|METROLOGICALCBOR|TOTP)_REF=[0-9a-f]{40}$' || true)
+          if [ "$(printf '%s\n' "$pins" | cut -d= -f1 | sort -u | grep -c .)" -ne 4 ]; then
+            echo "::error::.github/pins.env must pin STYX_REF, HERMOD_REF, METROLOGICALCBOR_REF and TOTP_REF to full commit SHAs."
             exit 1
           fi
           printf '%s\n' "$pins" | tee -a "$GITHUB_ENV"
@@ -77,6 +77,13 @@ jobs:
           repository: Vanaheimr/MetrologicalCBOR.NET
           ref: ${{ env.METROLOGICALCBOR_REF }}
           path: MetrologicalCBOR.NET
+
+      # Hermod's own sibling: Hermod.csproj references ../../TOTP.NET.
+      - uses: actions/checkout@v7
+        with:
+          repository: Vanaheimr/TOTP.NET
+          ref: ${{ env.TOTP_REF }}
+          path: TOTP.NET
 
       - name: Install .NET prerequisites (Debian container)
         if: runner.os == 'Linux'
@@ -165,9 +172,9 @@ jobs:
       - name: Read the pins
         shell: bash
         run: |
-          pins=$(tr -d '\r' < WWCP_S2/.github/pins.env | grep -E '^(STYX|HERMOD|METROLOGICALCBOR)_REF=[0-9a-f]{40}$' || true)
-          if [ "$(printf '%s\n' "$pins" | cut -d= -f1 | sort -u | grep -c .)" -ne 3 ]; then
-            echo "::error::.github/pins.env must pin STYX_REF, HERMOD_REF and METROLOGICALCBOR_REF to full commit SHAs."
+          pins=$(tr -d '\r' < WWCP_S2/.github/pins.env | grep -E '^(STYX|HERMOD|METROLOGICALCBOR|TOTP)_REF=[0-9a-f]{40}$' || true)
+          if [ "$(printf '%s\n' "$pins" | cut -d= -f1 | sort -u | grep -c .)" -ne 4 ]; then
+            echo "::error::.github/pins.env must pin STYX_REF, HERMOD_REF, METROLOGICALCBOR_REF and TOTP_REF to full commit SHAs."
             exit 1
           fi
           printf '%s\n' "$pins" | tee -a "$GITHUB_ENV"
@@ -191,6 +198,13 @@ jobs:
           repository: Vanaheimr/MetrologicalCBOR.NET
           path: MetrologicalCBOR.NET
 
+      # Hermod's own sibling: Hermod.csproj references ../../TOTP.NET.
+      - uses: actions/checkout@v7
+        id: totp
+        with:
+          repository: Vanaheimr/TOTP.NET
+          path: TOTP.NET
+
       - name: Install .NET prerequisites (Debian container)
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libicu76 libssl3t64 libstdc++6 tzdata
 
@@ -202,13 +216,14 @@ jobs:
         shell: bash
         run: |
           {
-            echo '## Styx, Hermod and MetrologicalCBOR.NET master'
+            echo '## Styx, Hermod, MetrologicalCBOR.NET and TOTP.NET master'
             echo
             echo '| Repository | Pinned | master tonight |'
             echo '|---|---|---|'
             echo "| Styx | ${STYX_REF} | ${{ steps.styx.outputs.commit }} |"
             echo "| Hermod | ${HERMOD_REF} | ${{ steps.hermod.outputs.commit }} |"
             echo "| MetrologicalCBOR.NET | ${METROLOGICALCBOR_REF} | ${{ steps.metrologicalcbor.outputs.commit }} |"
+            echo "| TOTP.NET | ${TOTP_REF} | ${{ steps.totp.outputs.commit }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build against master

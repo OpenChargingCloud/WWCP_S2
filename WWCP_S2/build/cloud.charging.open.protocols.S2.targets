@@ -27,7 +27,7 @@
 
     <Error Condition="'@(_S2Hermod)' == '' Or '@(_S2Styx)' == ''"
            Code="S2NUG001"
-           Text="cloud.charging.open.protocols.S2 needs the Vanaheimr libraries Styx and Hermod, which are not published on nuget.org and are therefore not dependencies of this package. Add a reference to both (https://github.com/Vanaheimr/Styx and https://github.com/Vanaheimr/Hermod, built from source; Styx needs https://github.com/Vanaheimr/MetrologicalCBOR.NET beside it), or set S2SkipVanaheimrReferenceCheck=true to suppress this check." />
+           Text="cloud.charging.open.protocols.S2 needs the Vanaheimr libraries Styx and Hermod, which are not published on nuget.org and are therefore not dependencies of this package. Add a reference to both (https://github.com/Vanaheimr/Styx and https://github.com/Vanaheimr/Hermod, built from source; Styx needs https://github.com/Vanaheimr/MetrologicalCBOR.NET beside it, and Hermod https://github.com/Vanaheimr/TOTP.NET), or set S2SkipVanaheimrReferenceCheck=true to suppress this check." />
 
   </Target>
 

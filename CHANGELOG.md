@@ -168,6 +168,9 @@ independent of the S2 JSON and S2 Connect versions it implements.
   repository beside Styx, Hermod and WWCP S2, and CI and nightly pin it too (`82cc7c10`). The pins move to Styx
   `60fc2215` and Hermod `48b0e6c2`, whose `WebSocketClient.Connect` may return no connection; `S2WebSocketClient` then
   throws its `S2WebSocketConnectException` as for every other failed upgrade.
+- Follows Hermod `8f6fab38`, which references TOTP.NET as a sibling directory: a checkout needs that repository beside
+  Styx, Hermod, MetrologicalCBOR.NET and WWCP S2, and CI and nightly pin it too (`e19a7f1c`). The pins move to Styx
+  `912fe0bb`, Hermod `9ac6a4c9` and MetrologicalCBOR.NET `981677c7`. WWCP S2 uses no TOTP itself.
 
 ### Fixed
 
