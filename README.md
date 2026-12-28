@@ -386,7 +386,7 @@ Every serialised message and data structure is validated against the embedded s2
 schemas in the test suite; the data model enforces the semantic rules of the schema descriptions.
 Tests state the normative rule they exercise as `[S2C("Pairing.8A")]`, and
 [CONFORMANCE.md](https://github.com/OpenChargingCloud/WWCP_S2/blob/master/CONFORMANCE.md) is the
-index of those statements – 219 rules across 18 areas, 589 references – regenerated from the tests
+index of those statements, with the current counts per area, regenerated from the tests
 and compared on every run, so it cannot drift away from them.
 
 ## Licenses

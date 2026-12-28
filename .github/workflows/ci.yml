@@ -39,11 +39,7 @@ concurrency:
 # because the pinned Hermod predated the mDNS work. nightly.yml therefore builds the same
 # code against Styx and Hermod master and says so in its step summary.
 #
-# Bump these deliberately, in the commit that needs the new upstream code.
-env:
-  STYX_REF: 60fc2215f9097bcfb080029720019400d51fd578
-  HERMOD_REF: 48b0e6c20a13a39b89121b6cd638c779ee14d759
-  METROLOGICALCBOR_REF: 82cc7c108f2733ddebc15100ed0812ab5b57ce45
+# The pins themselves are in .github/pins.env, which nightly.yml reads as well.
 
 jobs:
   build-and-test:
@@ -76,6 +72,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: WWCP_S2
+
+      # An empty ref would make actions/checkout take the default branch without a word, so a
+      # pin that is missing or no full SHA stops the run here. tr: on Windows, git checks the
+      # file out with CRLF.
+      - name: Read the pins
+        shell: bash
+        run: |
+          pins=$(tr -d '\r' < WWCP_S2/.github/pins.env | grep -E '^(STYX|HERMOD|METROLOGICALCBOR)_REF=[0-9a-f]{40}$' || true)
+          if [ "$(printf '%s\n' "$pins" | cut -d= -f1 | sort -u | grep -c .)" -ne 3 ]; then
+            echo "::error::.github/pins.env must pin STYX_REF, HERMOD_REF and METROLOGICALCBOR_REF to full commit SHAs."
+            exit 1
+          fi
+          printf '%s\n' "$pins" | tee -a "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:

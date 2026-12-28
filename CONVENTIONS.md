@@ -805,7 +805,7 @@ Folder `Connect/Security` (beside `SubnetCheck`/`ISubnetPolicy` from Phase 6).
   `ContinuousIntegrationBuild` (set when `GITHUB_ACTIONS` is) make a CI build of the same commit reproducible.
 * **CI and nightly** mirror the Hermod and Styx workflows: the same two legs (`windows-latest` and Debian 13 in a
   `debian:13` container), `fail-fast: false`, TRX artefacts on `!cancelled()`. Two differences are deliberate. This
-  gate *pins* Styx and Hermod (`STYX_REF`/`HERMOD_REF`), because this repository is downstream of Hermod work written
+  gate *pins* Styx and Hermod (`.github/pins.env`, read by both workflows), because this repository is downstream of Hermod work written
   for it and an unpinned gate would report another repository's change as this one's breakage — and because a pin can
   go stale unnoticed, the nightly builds the same code against both upstream `master`s and prints the drift. The
   nightly also runs the `Timing` category fatally and probes `Multicast` informationally, since whether two sockets in

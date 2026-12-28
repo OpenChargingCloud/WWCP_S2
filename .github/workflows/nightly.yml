@@ -25,12 +25,6 @@ concurrency:
   group: nightly-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  # The same pins as ci.yml — bump them there, they are copied here.
-  STYX_REF: 60fc2215f9097bcfb080029720019400d51fd578
-  HERMOD_REF: 48b0e6c20a13a39b89121b6cd638c779ee14d759
-  METROLOGICALCBOR_REF: 82cc7c108f2733ddebc15100ed0812ab5b57ce45
-
 jobs:
 
   full-suite:
@@ -51,6 +45,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: WWCP_S2
+
+      # An empty ref would make actions/checkout take the default branch without a word, so a
+      # pin that is missing or no full SHA stops the run here. tr: on Windows, git checks the
+      # file out with CRLF.
+      - name: Read the pins
+        shell: bash
+        run: |
+          pins=$(tr -d '\r' < WWCP_S2/.github/pins.env | grep -E '^(STYX|HERMOD|METROLOGICALCBOR)_REF=[0-9a-f]{40}$' || true)
+          if [ "$(printf '%s\n' "$pins" | cut -d= -f1 | sort -u | grep -c .)" -ne 3 ]; then
+            echo "::error::.github/pins.env must pin STYX_REF, HERMOD_REF and METROLOGICALCBOR_REF to full commit SHAs."
+            exit 1
+          fi
+          printf '%s\n' "$pins" | tee -a "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:
@@ -141,7 +148,7 @@ jobs:
     # Multicast DNS work that phase 9 needs.
     #
     # So: the same code against Styx and Hermod master, and the resolved SHAs in the step
-    # summary, ready to be pasted into ci.yml. Informational — a red here means "upstream
+    # summary, ready to be pasted into .github/pins.env. Informational — a red here means "upstream
     # moved", which is news, not a regression of this repository. One leg is enough for
     # that question; a pin bump is then verified by the normal gate on both platforms.
     continue-on-error: true
@@ -151,6 +158,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: WWCP_S2
+
+      # An empty ref would make actions/checkout take the default branch without a word, so a
+      # pin that is missing or no full SHA stops the run here. tr: on Windows, git checks the
+      # file out with CRLF.
+      - name: Read the pins
+        shell: bash
+        run: |
+          pins=$(tr -d '\r' < WWCP_S2/.github/pins.env | grep -E '^(STYX|HERMOD|METROLOGICALCBOR)_REF=[0-9a-f]{40}$' || true)
+          if [ "$(printf '%s\n' "$pins" | cut -d= -f1 | sort -u | grep -c .)" -ne 3 ]; then
+            echo "::error::.github/pins.env must pin STYX_REF, HERMOD_REF and METROLOGICALCBOR_REF to full commit SHAs."
+            exit 1
+          fi
+          printf '%s\n' "$pins" | tee -a "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         id: styx
@@ -184,7 +204,7 @@ jobs:
           {
             echo '## Styx, Hermod and MetrologicalCBOR.NET master'
             echo
-            echo '| Repository | Pinned in ci.yml | master tonight |'
+            echo '| Repository | Pinned | master tonight |'
             echo '|---|---|---|'
             echo "| Styx | ${STYX_REF} | ${{ steps.styx.outputs.commit }} |"
             echo "| Hermod | ${HERMOD_REF} | ${{ steps.hermod.outputs.commit }} |"
