@@ -137,6 +137,8 @@ independent of the S2 JSON and S2 Connect versions it implements.
   `debian:13` container, TRX artefacts), the nightly runs the `Timing` category, probes `Multicast` informationally and
   reports how far the pinned Styx and Hermod revisions have drifted from their `master`, and a `Package` step builds and
   checks the package on every push.
+- The nightly opens an issue labelled `upstream drift` when WWCP S2 no longer builds or passes against the `master` of
+  its sibling repositories, keeps it up to date and closes it once that works again. Before, such a night looked green.
 
 - The control-type handlers of the four remaining control types: `PEBCResourceManager`/`PEBCEnergyManager`,
   `PPBCResourceManager`/`PPBCEnergyManager`, `OMBCResourceManager`/`OMBCEnergyManager` and

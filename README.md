@@ -344,7 +344,8 @@ The [CI workflow](https://github.com/OpenChargingCloud/WWCP_S2/blob/master/.gith
 gates every push on Windows and Debian 13 with the same filter; the
 [nightly workflow](https://github.com/OpenChargingCloud/WWCP_S2/blob/master/.github/workflows/nightly.yml)
 runs `Timing` as well, probes `Multicast` informationally, and builds the same code against
-Styx and Hermod `master` to notice when the pinned revisions in CI have aged.
+Styx and Hermod `master` to notice when the pinned revisions in CI have aged. When that last
+build goes red, it opens an issue labelled `upstream drift` and closes it once it is green again.
 
 The public surface of the library is recorded in
 [PublicAPI.baseline.txt](https://github.com/OpenChargingCloud/WWCP_S2/blob/master/WWCP_S2Tests/Architecture/PublicAPI.baseline.txt);

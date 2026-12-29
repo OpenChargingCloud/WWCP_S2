@@ -807,6 +807,7 @@ Folder `Connect/Security` (beside `SubnetCheck`/`ISubnetPolicy` from Phase 6).
   `debian:13` container), `fail-fast: false`, TRX artefacts on `!cancelled()`. Two differences are deliberate. This
   gate *pins* Styx and Hermod (`.github/pins.env`, read by both workflows), because this repository is downstream of Hermod work written
   for it and an unpinned gate would report another repository's change as this one's breakage — and because a pin can
-  go stale unnoticed, the nightly builds the same code against both upstream `master`s and prints the drift. The
+  go stale unnoticed, the nightly builds the same code against both upstream `master`s and prints the drift. That
+  job is `continue-on-error`, so a red one opens an issue labelled `upstream drift` and a green one closes it. The
   nightly also runs the `Timing` category fatally and probes `Multicast` informationally, since whether two sockets in
   one process see each other's multicast is a property of the runner, not of this code.

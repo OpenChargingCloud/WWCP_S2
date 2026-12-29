@@ -8,7 +8,8 @@ name: Nightly
 # It also answers a question the gate structurally cannot: ci.yml pins Styx and Hermod
 # to the commits this repository was last built against, so nothing upstream can turn
 # it red — and nothing upstream can turn it green again either. The second job below
-# builds the same code against Styx and Hermod master and reports the drift.
+# builds the same code against Styx and Hermod master and reports the drift; the third
+# carries a red one into an issue.
 #
 # Two things worth knowing about scheduled workflows: they only ever run on the default
 # branch (master here), and GitHub disables them after 60 days without any repository
@@ -158,9 +159,15 @@ jobs:
     # summary, ready to be pasted into .github/pins.env. Informational — a red here means "upstream
     # moved", which is news, not a regression of this repository. One leg is enough for
     # that question; a pin bump is then verified by the normal gate on both platforms.
+    #
+    # Because of continue-on-error a job that needs this one cannot rely on its result; the
+    # stage it got to is therefore an output of its own, and the report job below reads that.
     continue-on-error: true
     runs-on: ubuntu-latest
     container: debian:13
+    outputs:
+      stage: ${{ steps.verdict.outputs.stage }}
+      commits: ${{ steps.drift.outputs.commits }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -213,29 +220,61 @@ jobs:
           dotnet-version: '11.0.x'
 
       - name: Report the drift
+        id: drift
         shell: bash
         run: |
+          row() {
+            changes="none"
+            if [ "$2" != "$3" ]; then changes="[compare](https://github.com/Vanaheimr/$1/compare/$2...$3)"; fi
+            echo "| $1 | $2 | $3 | $changes |"
+          }
+          {
+            echo '| Repository | Pinned | master tonight | Changes |'
+            echo '|---|---|---|---|'
+            row Styx                 "$STYX_REF"             "${{ steps.styx.outputs.commit }}"
+            row Hermod               "$HERMOD_REF"           "${{ steps.hermod.outputs.commit }}"
+            row MetrologicalCBOR.NET "$METROLOGICALCBOR_REF" "${{ steps.metrologicalcbor.outputs.commit }}"
+            row TOTP.NET             "$TOTP_REF"             "${{ steps.totp.outputs.commit }}"
+          } > commits.md
           {
             echo '## Styx, Hermod, MetrologicalCBOR.NET and TOTP.NET master'
             echo
-            echo '| Repository | Pinned | master tonight |'
-            echo '|---|---|---|'
-            echo "| Styx | ${STYX_REF} | ${{ steps.styx.outputs.commit }} |"
-            echo "| Hermod | ${HERMOD_REF} | ${{ steps.hermod.outputs.commit }} |"
-            echo "| MetrologicalCBOR.NET | ${METROLOGICALCBOR_REF} | ${{ steps.metrologicalcbor.outputs.commit }} |"
-            echo "| TOTP.NET | ${TOTP_REF} | ${{ steps.totp.outputs.commit }} |"
+            cat commits.md
           } >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo 'commits<<END_OF_COMMITS'
+            cat commits.md
+            echo 'END_OF_COMMITS'
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build against master
+        id: build
         working-directory: WWCP_S2
         run: |
           dotnet build WWCP_S2Tests/WWCP_S2Tests.csproj --configuration Release
           dotnet build WWCP_S2_Samples/WWCP_S2_Samples.csproj --configuration Release
 
       - name: Test against master
+        id: test
         timeout-minutes: 60
         working-directory: WWCP_S2
         run: dotnet test WWCP_S2Tests/WWCP_S2Tests.csproj --configuration Release --no-build --filter "TestCategory!=Multicast" --logger "console;verbosity=normal" --logger "trx;LogFileName=unpinned.trx" --results-directory artifacts
+
+      # Before the upload, whose failure would say nothing about the drift.
+      - name: Say which stage it got to
+        id: verdict
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          BUILD: ${{ steps.build.outcome }}
+          TEST:  ${{ steps.test.outcome }}
+        run: |
+          if   [ "$TEST"  = "success" ]; then stage="green"
+          elif [ "$TEST"  = "failure" ]; then stage="test"
+          elif [ "$BUILD" = "failure" ]; then stage="build"
+          else                                stage="preparation"
+          fi
+          echo "stage=$stage" | tee -a "$GITHUB_OUTPUT"
 
       - name: Upload test results
         if: ${{ !cancelled() }}
@@ -243,3 +282,114 @@ jobs:
         with:
           name: test-results-unpinned
           path: WWCP_S2/artifacts/*.trx
+
+  report:
+    name: Carry a red unpinned run into an issue
+    needs: [ full-suite, unpinned ]
+    # Only for master: a run started by hand on another branch says nothing about it.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    # The unpinned job is continue-on-error, so a red one leaves the nightly green - and
+    # nobody opens a green run to read its summary. One issue carries the state instead, the
+    # way upstream-drift.yml of S2ConformanceTests does it, and this job alone writes it:
+    #
+    #   red, no open issue      -> open one, labelled "upstream drift"
+    #   red, issue already open -> rewrite the body in place (latest run, date, commits) and
+    #                              say nothing, UNLESS another stage fails than before: that
+    #                              is news and earns a comment, and with it a notification
+    #   green, issue open       -> name the run that cleared it and close the issue
+    #   green, no open issue    -> nothing at all
+    #   no verdict              -> nothing at all: the job never got as far as reaching one
+    #
+    # The silent update is the point: a nightly comment repeating yesterday's finding teaches
+    # people to mute the issue.
+    steps:
+
+      - name: Open, update or close the drift issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO:  ${{ github.repository }}
+          STAGE:    ${{ needs.unpinned.outputs.stage }}
+          COMMITS:  ${{ needs.unpinned.outputs.commits }}
+          PINNED:   ${{ needs.full-suite.result }}
+          RUN_URL:  ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          LABEL="upstream drift"
+          TITLE="Upstream drift is red"
+
+          case "$STAGE" in
+            green)       reading="" ;;
+            preparation) reading="It stopped **before the build**: a checkout, a package or the SDK installation failed. If the next run gets past that, it was the runner; if not, a sibling repository may have been moved or renamed." ;;
+            build)       reading="The **build** fails: a type or signature changed upstream, or Styx or Hermod references a new sibling repository that \`.github/pins.env\` and the workflows do not know yet." ;;
+            test)        reading="It builds, but the **tests** fail: something behaves differently upstream, or a test here only fails sometimes." ;;
+            *)           echo "::warning::The unpinned job reached no verdict ('$STAGE'); the drift issue stays as it is."
+                         exit 0 ;;
+          esac
+
+          # There should only ever be one. Somebody can set the label by hand, though, so take
+          # the OLDEST and leave the others alone.
+          open_issues=$(gh issue list --label "$LABEL" --state open --limit 100 --json number --jq 'sort_by(.number) | map(.number) | join(" ")')
+          issue="${open_issues%% *}"
+          if [ "$open_issues" != "$issue" ]; then
+            echo "::warning::More than one open issue carries the \"$LABEL\" label: $open_issues. Maintaining #$issue."
+          fi
+
+          if [ "$STAGE" = "green" ]; then
+            if [ -n "$issue" ]; then
+              gh issue comment "$issue" --body "Green again: [this run]($RUN_URL) built and tested WWCP S2 against the upstream default branches. Closing; the nightly opens a new issue the next time that fails."
+              gh issue close "$issue"
+              echo "Closed #$issue: the drift is green again."
+            else
+              echo "Green, and no open drift issue. Nothing to report."
+            fi
+            exit 0
+          fi
+
+          if [ "$PINNED" = "success" ]; then
+            pinned="The same night's run against the **pins** is green, so the cause is most likely upstream. Fix what it takes here and bump \`.github/pins.env\` in the same commit."
+          else
+            pinned="The same night's run against the **pins** is not green either (\`$PINNED\`), so look at that one first: the cause may be here and not upstream."
+          fi
+
+          # The marker is how the next red run knows whether the finding actually changed.
+          {
+            echo "The \`unpinned\` job of the nightly is red. It builds and tests WWCP S2 against the"
+            echo "upstream default branches of its sibling repositories instead of the pins."
+            echo
+            echo "$reading"
+            echo
+            echo "$pinned"
+            echo
+            if [ -n "$COMMITS" ]; then
+              echo "$COMMITS"
+              echo
+            fi
+            echo "Latest red run: $RUN_URL ($(date -u '+%Y-%m-%d'))"
+            echo
+            echo "While this stays red the body is rewritten in place, without a comment, so that only"
+            echo "a *change* notifies anybody. The nightly closes this issue once the job is green again."
+            echo
+            echo "<!-- upstream-drift-stage: $STAGE -->"
+          } > issue-body.md
+
+          if [ -z "$issue" ]; then
+            gh label create "$LABEL" --color B60205 --description "WWCP S2 does not build or pass against the current upstream default branches" --force
+            number=$(gh issue create --title "$TITLE" --label "$LABEL" --body-file issue-body.md | sed 's#.*/##')
+            echo "Opened #$number for: $STAGE"
+            exit 0
+          fi
+
+          previous=$(gh issue view "$issue" --json body --jq '.body' | sed -n 's/.*<!-- upstream-drift-stage: \(.*\) -->.*/\1/p')
+          gh issue edit "$issue" --body-file issue-body.md
+
+          if [ "$previous" = "$STAGE" ]; then
+            echo "Updated #$issue in place, still: $STAGE"
+          else
+            gh issue comment "$issue" --body "It now fails at another stage: \`${previous:-unknown}\` -> \`$STAGE\`. See [this run]($RUN_URL); the issue body has the current reading."
+            echo "Updated #$issue and commented: $previous -> $STAGE"
+          fi

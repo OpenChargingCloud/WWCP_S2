@@ -502,7 +502,7 @@ CI and nightly follow Hermod's and Styx's workflows: `windows-latest` and Debian
 `fail-fast: false`, TRX artefacts. `nightly.yml` adds what a gate cannot answer – the `Timing` category (fatal), a
 `Multicast` probe (informational, because multicast is a property of the runner) and a build against Styx and Hermod
 `master` that prints how far the pinned revisions have drifted; that job exists because the `HERMOD_REF` pin had gone
-two phases stale unnoticed. `CONFORMANCE.md` (§8) is generated here after all, by `ConformanceDocumentTests` from the `[S2C]`
+two phases stale unnoticed. A red one opens an issue, since the job leaves the nightly itself green. `CONFORMANCE.md` (§8) is generated here after all, by `ConformanceDocumentTests` from the `[S2C]`
 properties of the tests, guarded by the same compare-or-regenerate
 mechanism as the API baseline (`S2_UPDATE_CONFORMANCE=1`). Only the interop half of the old phase 11b, the
 measurement against s2-python and s2-rust, lives in the separate repository.
