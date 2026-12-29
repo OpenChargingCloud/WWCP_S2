@@ -169,6 +169,11 @@ jobs:
       stage: ${{ steps.verdict.outputs.stage }}
       commits: ${{ steps.drift.outputs.commits }}
     steps:
+      # Before the checkouts: without git, actions/checkout silently downloads an archive through
+      # the REST API, and then its commit output, which the report below needs, stays empty.
+      - name: Install git (Debian container)
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
+
       - uses: actions/checkout@v7
         with:
           path: WWCP_S2
@@ -224,9 +229,11 @@ jobs:
         shell: bash
         run: |
           row() {
-            changes="none"
-            if [ "$2" != "$3" ]; then changes="[compare](https://github.com/Vanaheimr/$1/compare/$2...$3)"; fi
-            echo "| $1 | $2 | $3 | $changes |"
+            if   [ -z "$3" ];      then changes="unknown"
+            elif [ "$2" = "$3" ];  then changes="none"
+            else                        changes="[compare](https://github.com/Vanaheimr/$1/compare/$2...$3)"
+            fi
+            echo "| $1 | $2 | ${3:-unknown} | $changes |"
           }
           {
             echo '| Repository | Pinned | master tonight | Changes |'

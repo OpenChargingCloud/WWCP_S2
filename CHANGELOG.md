@@ -203,6 +203,8 @@ independent of the S2 JSON and S2 Connect versions it implements.
   "Unknown instruction": the CEM answered `INVALID_CONTENT` and never raised the update. The same happened to an
   instruction for a system description the RM had just sent. Both are registered before the send now, as
   `SelectControlType` already was, and taken back when the message was not sent.
+- The nightly's drift report names the upstream commits again. The container had no git, so `actions/checkout`
+  downloaded archives and reported no commit; the column was empty.
 
 ### Fixed (after the phase 0–3 code review)
 
