@@ -173,6 +173,9 @@ independent of the S2 JSON and S2 Connect versions it implements.
 - Follows Hermod `8f6fab38`, which references TOTP.NET as a sibling directory: a checkout needs that repository beside
   Styx, Hermod, MetrologicalCBOR.NET and WWCP S2, and CI and nightly pin it too (`e19a7f1c`). The pins move to Styx
   `912fe0bb`, Hermod `9ac6a4c9` and MetrologicalCBOR.NET `981677c7`. WWCP S2 uses no TOTP itself.
+- The pins move to Hermod `499ab033`, MetrologicalCBOR.NET `02d0f14b` and TOTP.NET `e22aef5e`; the test project takes
+  JsonSchema.Net 9.7.3, Microsoft.Extensions.TimeProvider.Testing 11.1.0, Microsoft.NET.Test.Sdk 18.13.0,
+  NUnit.Analyzers 4.16.0 and NUnit3TestAdapter 6.4.0.
 
 ### Fixed
 
