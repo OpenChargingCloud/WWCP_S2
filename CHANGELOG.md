@@ -206,6 +206,11 @@ independent of the S2 JSON and S2 Connect versions it implements.
   "Unknown instruction": the CEM answered `INVALID_CONTENT` and never raised the update. The same happened to an
   instruction for a system description the RM had just sent. Both are registered before the send now, as
   `SelectControlType` already was, and taken back when the message was not sent.
+- A pending access token is confirmed exactly once, also by concurrent requests. `SessionInitiationServerAPI` looked the
+  token up and activated it in two steps, and the store accepts the activation of a token that is already active, so
+  several simultaneous `confirmAccessToken` requests could each obtain a communication token and raise
+  `OnAccessTokenActivated`. The confirmations of one pair run one after another now, and the later ones are answered
+  401. This holds within one server; several servers sharing a store of their own still need it to be guarded there.
 - The nightly's drift report names the upstream commits again. The container had no git, so `actions/checkout`
   downloaded archives and reported no commit; the column was empty.
 

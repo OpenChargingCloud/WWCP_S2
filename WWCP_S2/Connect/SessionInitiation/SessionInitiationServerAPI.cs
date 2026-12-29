@@ -62,8 +62,14 @@ namespace cloud.charging.open.protocols.S2.Connect
         /// </summary>
         public const String  APIVersion              = Version.S2ConnectAPIVersion;
 
-        private readonly ILogger?  logger;
-        private          Boolean   isShutdown;
+        private readonly ILogger?         logger;
+        private          Boolean          isShutdown;
+
+        /// <summary>
+        /// Confirmations of the same pair of nodes run one after another, see <see cref="ConfirmationGateOf"/>.
+        /// A fixed number of gates, so that nothing has to be cleaned up; pairs sharing one only wait for each other.
+        /// </summary>
+        private readonly SemaphoreSlim[]  confirmationGates  = [.. Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1))];
 
         #endregion
 
@@ -417,6 +423,7 @@ namespace cloud.charging.open.protocols.S2.Connect
         /// than 15 seconds) in one store operation and issue a single-use communication token
         /// for the WebSocket server (S2 Connect 1.0.0, "6. Activate new accessToken",
         /// "7. Response status 200"). A failing store answers 500 and leaves the pending token untouched.
+        /// Of concurrent confirmations of one pending token exactly one is accepted.
         /// </summary>
         /// <param name="PendingBearer">The pending access token presented by the client.</param>
         /// <param name="RemoteAddress">The optional address of the client for logs.</param>
@@ -474,14 +481,30 @@ namespace cloud.charging.open.protocols.S2.Connect
 
             Pairing? pairing;
 
+            // The store accepts the activation of a token that is already active, so a concurrent
+            // confirmation which found the token pending as well would be accepted, too. Hence one
+            // confirmation per pair at a time, and each looks again whether the token is still pending.
+            var gate = ConfirmationGateOf(pending.LocalNodeId, pending.RemoteNodeId);
+
+            await gate.WaitAsync(CancellationToken).ConfigureAwait(false);
+
             try
             {
+
+                if (await Store.FindPendingAccessTokenAsync(PendingBearer, CancellationToken).ConfigureAwait(false) is null)
+                    return SessionInitiationResult.Wrap<CommunicationDetails>(SessionInitiationResult.Unauthorized("the access token is not pending"));
+
                 pairing = await Store.ActivateAccessTokenAsync(pending.LocalNodeId, pending.RemoteNodeId, pending.Token, CancellationToken).ConfigureAwait(false);
+
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 logger?.LogError(e, "S2 session initiation: activating the access token failed.");
                 return SessionInitiationResult.Wrap<CommunicationDetails>(SessionInitiationResult.InternalServerError("the store failed"));
+            }
+            finally
+            {
+                gate.Release();
             }
 
             if (pairing is null)
@@ -506,6 +529,19 @@ namespace cloud.charging.open.protocols.S2.Connect
             return SessionInitiationResult.OK<CommunicationDetails>(details);
 
         }
+
+        #endregion
+
+        #region (private) ConfirmationGateOf(LocalNodeId, RemoteNodeId)
+
+        /// <summary>
+        /// The gate that serialises the confirmations of the given pair of nodes.
+        /// </summary>
+        /// <param name="LocalNodeId">The identification of the local node.</param>
+        /// <param name="RemoteNodeId">The identification of the remote node.</param>
+        private SemaphoreSlim ConfirmationGateOf(Node_Id LocalNodeId, Node_Id RemoteNodeId)
+
+            => confirmationGates[(UInt32) HashCode.Combine(LocalNodeId, RemoteNodeId) % (UInt32) confirmationGates.Length];
 
         #endregion
 

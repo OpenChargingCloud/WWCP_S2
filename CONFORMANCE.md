@@ -35,11 +35,11 @@ reference implementations in
 | [Reconnection](#reconnection) | 9 | 20 |
 | [Registry](#registry) | 13 | 62 |
 | [Rules](#rules) | 30 | 34 |
-| [SessionInitiation](#sessioninitiation) | 35 | 81 |
+| [SessionInitiation](#sessioninitiation) | 36 | 82 |
 | [Store](#store) | 1 | 1 |
 | [Unpairing](#unpairing) | 7 | 23 |
 | [Versioning](#versioning) | 2 | 11 |
-| **Total** | **220** | **591** |
+| **Total** | **221** | **592** |
 
 ## ChallengeResponse
 
@@ -642,6 +642,7 @@ reference implementations in
 | `SessionInitiation.6` | `Connect.SessionInitiationServerTests.ConfirmAccessToken_ActivatesThePendingToken_AndIssuesACommunicationToken` |
 | `SessionInitiation.6` | `Connect.SessionInitiationServerTests.InitiateSession_Twice_KeepsBothPendingTokens_UntilOneIsConfirmed` |
 | `SessionInitiation.6` | `Connect.SessionInitiationSmokeTests.Connect_RotatesTheAccessToken_AndOpensTheSession` |
+| `SessionInitiation.6.ConcurrentConfirmation` | `Connect.SessionInitiationServerTests.ConfirmAccessToken_ConfirmedConcurrently_ActivatesThePendingTokenOnce` |
 | `SessionInitiation.6.Expired` | `Connect.S2StoreContractTests`1.RemovePendingAccessTokens_ByCreationTime_RemovesOnlyOlderTokens` |
 | `SessionInitiation.6.Expired` | `Connect.S2StoreContractTests`1.RemovePendingAccessTokens_ByPairAndCreationTime_CombinesBothCriteria` |
 | `SessionInitiation.6.Expired` | `Connect.SessionInitiationServerTests.ConfirmAccessToken_AfterThePendingTokenExpired_Returns401_AndRemovesIt` |

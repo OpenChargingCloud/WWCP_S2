@@ -1170,6 +1170,58 @@ namespace cloud.charging.open.protocols.S2.Tests.Connect
 
         #endregion
 
+        #region ConfirmAccessToken_ConfirmedConcurrently_ActivatesThePendingTokenOnce()
+
+        [Test]
+        [S2C("SessionInitiation.6.ConcurrentConfirmation")]
+        public async Task ConfirmAccessToken_ConfirmedConcurrently_ActivatesThePendingTokenOnce()
+        {
+
+            const Int32 numberOfRequests = 8;
+
+            await using var server = await FailingStoreServer.CreateAsync();
+
+            var activeToken  = await server.PairAsync();
+            var activations  = 0;
+
+            server.API.OnAccessTokenActivated += (_, _, _, _, _) => {
+                                                     Interlocked.Increment(ref activations);
+                                                     return Task.CompletedTask;
+                                                 };
+
+            var pending      = ParseInitiateSessionResponse(await server.InitiateSessionAsync(activeToken)).AccessToken;
+
+            // Nobody goes on before every request has found the token pending.
+            var lookups      = 0;
+            var allFoundIt   = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            server.Store.AfterFindPendingAccessToken = () => {
+
+                if (Interlocked.Increment(ref lookups) == numberOfRequests)
+                    allFoundIt.TrySetResult();
+
+                return allFoundIt.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+            };
+
+            var results      = await Task.WhenAll(Enumerable.Range(0, numberOfRequests).
+                                                             Select(_ => server.ConfirmAccessTokenAsync(pending)));
+
+            var pairing      = await server.Store.GetPairingAsync(server.CEM.Id, server.RM.Id);
+
+            Assert.Multiple(() => {
+                Assert.That(results.Count(result => result.Status == HttpStatusCode.OK),            Is.EqualTo(1), "exactly one confirmation is accepted");
+                Assert.That(results.Count(result => result.Status == HttpStatusCode.Unauthorized),  Is.EqualTo(numberOfRequests - 1));
+                Assert.That(activations,                                                            Is.EqualTo(1));
+                Assert.That(server.TokenStore.Count,                                                Is.EqualTo(1), "one communication token was issued");
+                Assert.That(server.Store.PendingCount,                                              Is.EqualTo(0));
+                Assert.That(pairing!.AccessToken.Equals(pending),                                   Is.True);
+            });
+
+        }
+
+        #endregion
+
         #region Unpair_Returns500_WhenTheStoreFails_AndKeepsThePairing()
 
         [Test]
@@ -1542,6 +1594,12 @@ namespace cloud.charging.open.protocols.S2.Tests.Connect
         public HashSet<String>   FailingOperations    { get; } = new (StringComparer.Ordinal);
 
         /// <summary>
+        /// An optional delay between the lookup of a pending access token and its result, so that
+        /// a test can hold several requests at the same point.
+        /// </summary>
+        public Func<Task>?       AfterFindPendingAccessToken    { get; set; }
+
+        /// <summary>
         /// The number of pending access tokens of the wrapped store.
         /// </summary>
         public Int32             PendingCount
@@ -1654,11 +1712,19 @@ namespace cloud.charging.open.protocols.S2.Tests.Connect
             return Inner.GetPendingAccessTokensAsync(LocalNodeId, RemoteNodeId, CancellationToken);
         }
 
-        public ValueTask<PendingAccessToken?> FindPendingAccessTokenAsync(AccessToken        Token,
-                                                                          CancellationToken  CancellationToken   = default)
+        public async ValueTask<PendingAccessToken?> FindPendingAccessTokenAsync(AccessToken        Token,
+                                                                                CancellationToken  CancellationToken   = default)
         {
+
             ThrowIfFailing();
-            return Inner.FindPendingAccessTokenAsync(Token, CancellationToken);
+
+            var pending = await Inner.FindPendingAccessTokenAsync(Token, CancellationToken);
+
+            if (AfterFindPendingAccessToken is not null)
+                await AfterFindPendingAccessToken();
+
+            return pending;
+
         }
 
         public ValueTask<Pairing?> ActivateAccessTokenAsync(Node_Id            LocalNodeId,

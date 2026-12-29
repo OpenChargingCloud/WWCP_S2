@@ -534,7 +534,9 @@ Folders `Connect/Pairing`, `Connect/Store`, `Connect/Security`; everything stays
   (constant time) → protocols → versions → readiness; then the pending token is persisted and the response built.
   `confirmAccessToken` accepts the pending token as bearer (≤ 15 s old), activates it in one store operation (500 with the
   pending token untouched when the store fails) and issues a communication token whose identity is an
-  `S2ConnectSessionIdentity` (pairing, protocol, version) for the WebSocket server's `SessionOptionsFactory`.
+  `S2ConnectSessionIdentity` (pairing, protocol, version) for the WebSocket server's `SessionOptionsFactory`. The
+  confirmations of one pair are serialised and look the pending token up again, because `ActivateAccessTokenAsync` also
+  succeeds for the token that is already active: of concurrent confirmations exactly one is accepted, the others get 401.
   `unpair` accepts any candidate token of the pair; `UnpairLocallyAsync` is the server-initiated unpairing (the node layer
   then sends `SessionRequest RECONNECT` and closes the session).
 * **`AS2ConnectClient`** is the shared base of `PairingClient` and `SessionInitiationClient`: version index and selection,
