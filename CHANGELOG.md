@@ -198,6 +198,11 @@ independent of the S2 JSON and S2 Connect versions it implements.
   before the request was processed, so `OnSessionRequest` was never raised and `ReconnectingSessionClient` treated a
   `RECONNECT` as a lost connection: it waited for its back-off instead of reconnecting at once. `AS2Node` itself sends
   exactly this sequence when it unpairs.
+- An `InstructionStatusUpdate` is no longer rejected when the RM is faster than the CEM's own send. `S2Session`
+  registered an instruction only after the medium had returned, so an RM that answered before that referred to an
+  "Unknown instruction": the CEM answered `INVALID_CONTENT` and never raised the update. The same happened to an
+  instruction for a system description the RM had just sent. Both are registered before the send now, as
+  `SelectControlType` already was, and taken back when the message was not sent.
 
 ### Fixed (after the phase 0–3 code review)
 

@@ -72,7 +72,7 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
                     SerialNumber:  "123",
                     FirmwareVersion: "v1.0");
 
-        private static FRBC_SystemDescription EVChargerSystemDescription()
+        private static FRBC_SystemDescription EVChargerSystemDescription(String ActuatorId = "actuator1")
         {
 
             var off       = new FRBC_OperationMode(OperationMode_Id.Parse("om1"),
@@ -85,7 +85,7 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
                                                                                    [ new PowerRange(1400, 11000, CommodityQuantity.ElectricPower3PhaseSymmetric) ]) ],
                                                    false, "Charging");
 
-            var actuator  = new FRBC_ActuatorDescription(Actuator_Id.Parse("actuator1"),
+            var actuator  = new FRBC_ActuatorDescription(Actuator_Id.Parse(ActuatorId),
                                                          [ Commodity.Electricity ],
                                                          [ off, charging ],
                                                          [ new Transition(Transition_Id.Parse("transition1"), off.Id, charging.Id, [], [], false, null, Duration.FromMilliseconds(3000)),
@@ -105,7 +105,8 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
         /// <summary>
         /// Poll until the condition holds or <see cref="Wait"/> elapses (then fail). The RM sends its
         /// ReceptionStatus for SelectControlType before it switches the control type (S2Session, step 5
-        /// of the receive pipeline), so the CEM's OK does not mean that the RM has switched yet.
+        /// of the receive pipeline), so the CEM's OK does not mean that the RM has switched yet. The
+        /// registry of the receiver is updated in the same step, so it needs the same patience.
         /// </summary>
         private static async Task WaitUntil(Func<Boolean> Condition, String Message)
         {
@@ -168,7 +169,7 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
             outcome = await rm.SendAndAwaitReceptionStatusAsync(system);
             Assert.That(outcome.IsOK, Is.True, outcome.ReceptionStatus?.DiagnosticLabel);
             Assert.That((await WaitFor(systemReceived)).Actuators, Has.Count.EqualTo(1));
-            Assert.That(cem.Registry.OperationModes, Has.Count.EqualTo(2));
+            await WaitUntil(() => cem.Registry.OperationModes.Count == 2, "the CEM did not register the declared operation modes.");
 
             // CEM -> RM: FRBC.Instruction
             var instruction = new FRBC_Instruction(Instruction_Id.Parse("instruction1"),
@@ -180,6 +181,7 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
             outcome = await cem.SendAndAwaitReceptionStatusAsync(instruction);
             Assert.That(outcome.IsOK, Is.True, outcome.ReceptionStatus?.DiagnosticLabel);
             Assert.That((await WaitFor(instructionReceived)).Id, Is.EqualTo(instruction.Id));
+            await WaitUntil(() => rm.Registry.TryGetInstruction(instruction.Id, out _), "the RM did not register the instruction.");
             Assert.That(rm.Registry.TryGetInstruction(instruction.Id, out var state), Is.True);
             Assert.That(state!.Status, Is.EqualTo(InstructionStatus.New));
 
@@ -187,8 +189,8 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
             outcome = await rm.SendAndAwaitReceptionStatusAsync(new InstructionStatusUpdate(instruction.Id, InstructionStatus.Accepted, clock.GetUtcNow()));
             Assert.That(outcome.IsOK, Is.True, outcome.ReceptionStatus?.DiagnosticLabel);
             await WaitFor(statusReceived);
-            Assert.That(cem.Registry.TryGetInstruction(instruction.Id, out state), Is.True);
-            Assert.That(state!.Status, Is.EqualTo(InstructionStatus.Accepted));
+            await WaitUntil(() => cem.Registry.TryGetInstruction(instruction.Id, out state) && state!.Status == InstructionStatus.Accepted,
+                            "the CEM did not register the status of the instruction.");
 
             // An instruction referring to an unknown actuator is INVALID_CONTENT.
             outcome = await cem.SendAndAwaitReceptionStatusAsync(new FRBC_Instruction(Instruction_Id.NewRandom, Actuator_Id.Parse("ghost"), OperationMode_Id.Parse("om2"), 1, clock.GetUtcNow(), false));
@@ -278,7 +280,7 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
             await cem.SendAndAwaitReceptionStatusAsync(new SelectControlType(ControlType.FillRateBasedControl));
             await WaitUntil(() => rm.State == S2SessionState.ControlTypeActivated, "the RM did not activate FRBC.");
             await rm. SendAndAwaitReceptionStatusAsync(EVChargerSystemDescription());
-            Assert.That(cem.Registry.OperationModes, Is.Not.Empty);
+            await WaitUntil(() => cem.Registry.OperationModes.Count > 0, "the CEM did not register the declared operation modes.");
 
             await cem.SendAndAwaitReceptionStatusAsync(new SelectControlType(ControlType.NoSelection));
             Assert.That(cem.State,                   Is.EqualTo(S2SessionState.WebSocketConnected));
@@ -668,6 +670,208 @@ namespace cloud.charging.open.protocols.S2.Tests.Session
 
             public Task DeactivateAsync(S2Session Session, CancellationToken CancellationToken)
                 => Task.CompletedTask;
+
+        }
+
+        #endregion
+
+        #region Answers faster than the send
+
+        [Test]
+        public async Task InstructionStatusUpdate_IsAccepted_EvenBeforeTheSendReturned()
+        {
+
+            var (a, b)      = InMemoryS2Medium.CreatePair("CEM", "RM");
+            var medium      = new ScriptedMedium(a);
+            await using var cem = new S2Session(medium, Options(EnergyManagementRole.CEM));
+            await using var rm  = new S2Session(b,      Options(EnergyManagementRole.RM));
+
+            var answered    = new TaskCompletionSource<S2SendOutcome>();
+            var updates     = 0;
+
+            cem.On<InstructionStatusUpdate>((s, m, ct) => { Interlocked.Increment(ref updates); return Task.FromResult<ReceptionStatusValue?>(null); });
+            rm. On<FRBC_Instruction>(async (s, m, ct) => {
+                answered.TrySetResult(await s.SendAndAwaitReceptionStatusAsync(new InstructionStatusUpdate(m.Id, InstructionStatus.Accepted, DateTimeOffset.UtcNow), ct));
+                return null;
+            });
+
+            await StartWithFRBCAsync(cem, rm);
+
+            // The medium delivers the instruction, but returns to the CEM only after the RM has answered it.
+            medium.AfterDelivery = () => WaitFor(answered);
+
+            var instruction  = Instruction("actuator1");
+            var outcome      = await cem.SendAndAwaitReceptionStatusAsync(instruction);
+            var answer       = await WaitFor(answered);
+
+            Assert.That(outcome.IsOK,             Is.True, outcome.ReceptionStatus?.DiagnosticLabel);
+            Assert.That(answer.IsOK,              Is.True, answer. ReceptionStatus?.DiagnosticLabel);
+            Assert.That(Volatile.Read(ref updates), Is.EqualTo(1));
+            await WaitUntil(() => cem.Registry.TryGetInstruction(instruction.Id, out var state) && state!.Status == InstructionStatus.Accepted,
+                            "the CEM lost the status of its instruction.");
+
+        }
+
+        [Test]
+        public async Task Instruction_ForANewSystemDescription_IsAccepted_EvenBeforeTheSendReturned()
+        {
+
+            var (a, b)      = InMemoryS2Medium.CreatePair("CEM", "RM");
+            var medium      = new ScriptedMedium(b);
+            await using var cem = new S2Session(a,      Options(EnergyManagementRole.CEM));
+            await using var rm  = new S2Session(medium, Options(EnergyManagementRole.RM));
+
+            var answered    = new TaskCompletionSource<S2SendOutcome>();
+
+            await StartWithFRBCAsync(cem, rm);
+            Assert.That((await rm.SendAndAwaitReceptionStatusAsync(EVChargerSystemDescription("actuator1"))).IsOK, Is.True);
+
+            // The CEM reacts to the second system description with an instruction for its new actuator.
+            cem.On<FRBC_SystemDescription>((s, m, ct) => {
+                _ = Task.Run(async () => answered.TrySetResult(await s.SendAndAwaitReceptionStatusAsync(Instruction("actuator2"), ct)), ct);
+                return Task.FromResult<ReceptionStatusValue?>(null);
+            });
+
+            medium.AfterDelivery = () => WaitFor(answered);
+
+            var outcome  = await rm.SendAndAwaitReceptionStatusAsync(EVChargerSystemDescription("actuator2"));
+            var answer   = await WaitFor(answered);
+
+            Assert.That(outcome.IsOK,  Is.True, outcome.ReceptionStatus?.DiagnosticLabel);
+            Assert.That(answer.IsOK,   Is.True, answer. ReceptionStatus?.DiagnosticLabel);
+
+        }
+
+        [Test]
+        public async Task MessageThatWasNotSent_LeavesNoTraceInTheRegistry([Values] Boolean Throws)
+        {
+
+            var (a, b)       = InMemoryS2Medium.CreatePair("CEM", "RM");
+            var cemMedium    = new ScriptedMedium(a);
+            var rmMedium     = new ScriptedMedium(b);
+            await using var cem = new S2Session(cemMedium, Options(EnergyManagementRole.CEM));
+            await using var rm  = new S2Session(rmMedium,  Options(EnergyManagementRole.RM));
+
+            await StartWithFRBCAsync(cem, rm);
+            var system    = EVChargerSystemDescription("actuator1");
+            Assert.That((await rm.SendAndAwaitReceptionStatusAsync(system)).IsOK, Is.True);
+
+            // The same instruction id twice: the first one was sent, the second one was not.
+            var sent      = Instruction("actuator1", "sent");
+            Assert.That((await cem.SendAndAwaitReceptionStatusAsync(sent)).IsOK, Is.True);
+
+            await WaitUntil(() => cem.Registry.TryGetRevokable(system.RevokableObjectType, system.RevokableObjectId, out _) &&
+                                  rm. Registry.TryGetInstruction(sent.Id, out _),
+                            "the messages of the peer were not registered.");
+
+            cemMedium.Refuse = rmMedium.Refuse = () => Throws
+                                                           ? throw new OperationCanceledException("The send was cancelled.")
+                                                           : new S2SendResult(S2SendStatus.Dropped, "backpressure");
+
+            foreach (var (session, message) in new (S2Session, IS2Message)[] {
+                                                   (cem, Instruction("actuator1", "sent")),
+                                                   (cem, Instruction("actuator1", "never sent")),
+                                                   (rm,  EVChargerSystemDescription("actuator2"))
+                                               })
+            {
+                if (Throws)
+                    Assert.That(async () => await session.SendAsync(message), NUnit.Framework.Throws.InstanceOf<OperationCanceledException>());
+                else
+                    Assert.That((await session.SendAsync(message)).Status, Is.EqualTo(S2SendStatus.Dropped));
+            }
+
+            Assert.That(cem.Registry.Instructions.Single().Instruction,  Is.SameAs(sent));
+            Assert.That(cem.Registry.Revokables.  Single(entry => entry.Direction == S2MessageDirection.Sent).Message,  Is.SameAs(sent));
+            Assert.That(rm. Registry.Revokables.  Single(entry => entry.Direction == S2MessageDirection.Sent).Message,  Is.SameAs(system));
+            Assert.That(rm. Registry.Actuators,                          Is.EqualTo(new[] { Actuator_Id.Parse("actuator1") }));
+            Assert.That(rm. Registry.OperationModes,                     Has.Count.EqualTo(2));
+
+        }
+
+        private static S2SessionOptions Options(EnergyManagementRole Role)
+            => new () {
+                   Role               = Role,
+                   Mode               = S2SessionMode.S2Connect,
+                   NegotiatedVersion  = Version.S2JSONVersion
+               };
+
+        private static FRBC_Instruction Instruction(String  ActuatorId,
+                                                    String  Id   = "instruction1")
+            => new (Instruction_Id.Parse(Id),
+                    Actuator_Id.Parse(ActuatorId),
+                    OperationMode_Id.Parse("om2"),
+                    0.5,
+                    new DateTimeOffset(2026, 9, 3, 12, 0, 0, TimeSpan.Zero),
+                    false);
+
+        private static async Task StartWithFRBCAsync(S2Session  CEM,
+                                                     S2Session  RM)
+        {
+
+            await CEM.StartAsync();
+            await RM. StartAsync();
+
+            Assert.That((await CEM.SendAndAwaitReceptionStatusAsync(new SelectControlType(ControlType.FillRateBasedControl))).IsOK, Is.True);
+            await WaitUntil(() => RM.State == S2SessionState.ControlTypeActivated, "the RM did not activate FRBC.");
+
+        }
+
+        /// <summary>
+        /// A medium whose next send can be refused, or held back after the message was delivered.
+        /// </summary>
+        private sealed class ScriptedMedium(IS2Medium Inner) : IS2Medium
+        {
+
+            /// <summary>
+            /// Awaited once, after the next message was delivered and before its send returns.
+            /// </summary>
+            public Func<Task>?          AfterDelivery    { get; set; }
+
+            /// <summary>
+            /// When set, no message is delivered, and this is the result of every send.
+            /// </summary>
+            public Func<S2SendResult>?  Refuse           { get; set; }
+
+            public String   Description    => Inner.Description;
+            public Boolean  IsConnected    => Inner.IsConnected;
+
+            public event OnS2TextReceivedDelegate? OnTextReceived
+            {
+                add    => Inner.OnTextReceived += value;
+                remove => Inner.OnTextReceived -= value;
+            }
+
+            public event OnS2MediumClosedDelegate? OnClosed
+            {
+                add    => Inner.OnClosed += value;
+                remove => Inner.OnClosed -= value;
+            }
+
+            public async ValueTask<S2SendResult> SendAsync(String             Text,
+                                                           CancellationToken  CancellationToken   = default)
+            {
+
+                if (Refuse is not null)
+                    return Refuse();
+
+                var afterDelivery  = AfterDelivery;
+                AfterDelivery      = null;
+
+                var result = await Inner.SendAsync(Text, CancellationToken);
+
+                if (afterDelivery is not null)
+                    await afterDelivery();
+
+                return result;
+
+            }
+
+            public Task CloseAsync(S2CloseReason      Reason,
+                                   CancellationToken  CancellationToken   = default)
+                => Inner.CloseAsync(Reason, CancellationToken);
+
+            public ValueTask DisposeAsync()
+                => Inner.DisposeAsync();
 
         }
 

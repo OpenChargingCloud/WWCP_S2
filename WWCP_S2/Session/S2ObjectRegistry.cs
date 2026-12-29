@@ -84,6 +84,9 @@ namespace cloud.charging.open.protocols.S2.Session
         private readonly HashSet<OperationMode_Id>                                                                               operationModes = [];
         private readonly HashSet<Timer_Id>                                                                                       timers        = [];
 
+        // Another object after every change of the declared identifications.
+        private          Object                                                                                                  declaration   = new ();
+
         #endregion
 
         #region Properties
@@ -144,6 +147,51 @@ namespace cloud.charging.open.protocols.S2.Session
 
             if (Revokable is IInstruction instruction)
                 instructions[instruction.Id] = new InstructionState(instruction, Direction, InstructionStatus.New, Now);
+
+        }
+
+        #endregion
+
+        #region (internal) RegisterUndoable(Revokable, Direction, Now)
+
+        /// <summary>
+        /// Register a revokable object like <see cref="Register"/>, for a message that might not be sent.
+        /// </summary>
+        /// <param name="Revokable">A revokable message.</param>
+        /// <param name="Direction">Whether the local node sent or received it.</param>
+        /// <param name="Now">The current time.</param>
+        /// <returns>Restores what was registered before, unless the object was replaced or removed since.</returns>
+        internal Action RegisterUndoable(IRevokable          Revokable,
+                                         S2MessageDirection  Direction,
+                                         DateTimeOffset      Now)
+        {
+
+            var key          = (Revokable.RevokableObjectType, Revokable.RevokableObjectId);
+            var instruction  = Revokable as IInstruction;
+            var hadPrevious  = revokables.TryGetValue(key, out var previous);
+            var previously   = instruction is not null ? instructions.GetValueOrDefault(instruction.Id) : null;
+
+            Register(Revokable, Direction, Now);
+
+            return () => {
+
+                if (!revokables.TryGetValue(key, out var current) || !ReferenceEquals(current.Message, Revokable))
+                    return;
+
+                if (hadPrevious)
+                    revokables[key] = previous;
+                else
+                    revokables.Remove(key);
+
+                if (instruction is not null)
+                {
+                    if (previously is not null)
+                        instructions[instruction.Id] = previously;
+                    else
+                        instructions.Remove(instruction.Id);
+                }
+
+            };
 
         }
 
@@ -262,6 +310,35 @@ namespace cloud.charging.open.protocols.S2.Session
             operationModes.UnionWith(OperationModes);
             timers.        UnionWith(Timers);
 
+            declaration = new Object();
+
+        }
+
+        #endregion
+
+        #region (internal) DeclareUndoable(Declare)
+
+        /// <summary>
+        /// Replace the declared identifications, for a system description that might not be sent.
+        /// </summary>
+        /// <param name="Declare">Calls <see cref="SetDeclaredIds"/>.</param>
+        /// <returns>Restores the previous identifications, unless they were changed again since.</returns>
+        internal Action DeclareUndoable(Action Declare)
+        {
+
+            Actuator_Id[]       previousActuators       = [.. actuators];
+            OperationMode_Id[]  previousOperationModes  = [.. operationModes];
+            Timer_Id[]          previousTimers          = [.. timers];
+
+            Declare();
+
+            var declared = declaration;
+
+            return () => {
+                if (ReferenceEquals(declaration, declared))
+                    SetDeclaredIds(previousActuators, previousOperationModes, previousTimers);
+            };
+
         }
 
         #endregion
@@ -279,6 +356,7 @@ namespace cloud.charging.open.protocols.S2.Session
             actuators.     Clear();
             operationModes.Clear();
             timers.        Clear();
+            declaration = new Object();
         }
 
         #endregion

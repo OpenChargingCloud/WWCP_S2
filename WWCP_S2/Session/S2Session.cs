@@ -355,11 +355,19 @@ namespace cloud.charging.open.protocols.S2.Session
                                                   CancellationToken  CancellationToken   = default)
         {
 
-            S2RuleVerdict verdict;
+            S2RuleVerdict  verdict;
+            Action?        undoRegistration = null;
 
             lock (stateLock)
             {
+
                 verdict = S2MessageRules.Check(Message.MessageType, Role, Mode, State, ActiveControlType);
+
+                // Before the message is on the wire: the peer may answer it before the send returns, and
+                // an answer that refers to an unknown object would be rejected as INVALID_CONTENT.
+                if (verdict == S2RuleVerdict.Allowed)
+                    undoRegistration = RegisterSent(Message);
+
             }
 
             if (verdict != S2RuleVerdict.Allowed)
@@ -374,11 +382,28 @@ namespace cloud.charging.open.protocols.S2.Session
             if (Message is SelectControlType selectControlType && Role == EnergyManagementRole.CEM)
                 await ActivateControlTypeAsync(selectControlType.ControlType, CancellationToken).ConfigureAwait(false);
 
-            var sendResult = await Medium.SendAsync(Message.ToJSON().ToString(Newtonsoft.Json.Formatting.None),
-                                                    CancellationToken).ConfigureAwait(false);
+            S2SendResult  sendResult;
+            var           sent = false;
 
-            if (sendResult.IsSuccess)
-                await AfterSentAsync(Message, CancellationToken).ConfigureAwait(false);
+            try
+            {
+
+                sendResult  = await Medium.SendAsync(Message.ToJSON().ToString(Newtonsoft.Json.Formatting.None),
+                                                     CancellationToken).ConfigureAwait(false);
+
+                sent        = sendResult.IsSuccess;
+
+            }
+            finally
+            {
+                if (!sent && undoRegistration is not null)
+                {
+                    lock (stateLock) { undoRegistration(); }
+                }
+            }
+
+            if (sent)
+                await AfterSentAsync(Message).ConfigureAwait(false);
 
             await RaiseMessageSent(Message, sendResult).ConfigureAwait(false);
 
@@ -943,8 +968,29 @@ namespace cloud.charging.open.protocols.S2.Session
 
         }
 
-        private async Task AfterSentAsync(IS2Message         Message,
-                                          CancellationToken  CancellationToken)
+        /// <summary>
+        /// Register what the peer may refer to as soon as it received the given message: the message
+        /// itself when it is revokable (this includes the instructions), and the identifications a
+        /// system description declares. The caller holds the state lock.
+        /// </summary>
+        /// <returns>How to undo it when the message was not sent, or null when nothing was registered.</returns>
+        private Action? RegisterSent(IS2Message Message)
+        {
+
+            // A system description is both: it declares identifications and is revokable itself.
+            Action? undo = null;
+
+            if (Message is FRBC_SystemDescription or DDBC_SystemDescription or OMBC_SystemDescription)
+                undo += Registry.DeclareUndoable(() => RegisterDeclaredIds(Message));
+
+            if (Message is IRevokable revokable)
+                undo += Registry.RegisterUndoable(revokable, S2MessageDirection.Sent, TimeProvider.GetUtcNow());
+
+            return undo;
+
+        }
+
+        private async Task AfterSentAsync(IS2Message Message)
         {
 
             switch (Message)
@@ -968,14 +1014,7 @@ namespace cloud.charging.open.protocols.S2.Session
                     lock (stateLock) { Registry.TryUpdateInstruction(update, out _); }
                     break;
 
-                default:
-                    lock (stateLock)
-                    {
-                        RegisterDeclaredIds(Message);
-                        if (Message is IRevokable revokable)
-                            Registry.Register(revokable, S2MessageDirection.Sent, TimeProvider.GetUtcNow());
-                    }
-                    break;
+                // Revokable objects and system descriptions were registered before the send (see SendAsync).
 
             }
 
