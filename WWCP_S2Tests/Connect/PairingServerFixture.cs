@@ -19,7 +19,6 @@
 
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Sockets;
 using System.Text;
 
 using Newtonsoft.Json;
@@ -61,11 +60,6 @@ namespace cloud.charging.open.protocols.S2.Tests.Connect
         /// The default session initiation path.
         /// </summary>
         public const String  DefaultSessionPath  = "/connection/";
-
-        /// <summary>
-        /// Every port FreePort() has handed out in this test run.
-        /// </summary>
-        private static readonly HashSet<UInt16>  handedOutPorts  = [];
 
         #endregion
 
@@ -239,27 +233,10 @@ namespace cloud.charging.open.protocols.S2.Tests.Connect
         #region (static) FreePort()
 
         /// <summary>
-        /// A loopback port that was free a moment ago and has not been handed out before in
-        /// this test run. The probing listener is stopped before the port is returned, so the
-        /// kernel may offer the same port to the next probe: a fixture that asks for several
-        /// ports before it binds any of them (S2NodeFixture) would otherwise get the same port
-        /// twice and fail with "Address already in use".
+        /// A free port that nobody else is handed while this test run lasts (<see cref="TestPorts"/>).
         /// </summary>
         public static IPPort FreePort()
-        {
-            lock (handedOutPorts)
-            {
-                while (true)
-                {
-                    var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
-                    listener.Start();
-                    var port = (UInt16) ((IPEndPoint) listener.LocalEndpoint).Port;
-                    listener.Stop();
-                    if (handedOutPorts.Add(port))
-                        return IPPort.Parse(port);
-                }
-            }
-        }
+            => TestPorts.FreePort();
 
         #endregion
 

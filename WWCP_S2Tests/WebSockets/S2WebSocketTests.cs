@@ -18,7 +18,6 @@
 #region Usings
 
 using System.Net;
-using System.Net.Sockets;
 
 using org.GraphDefined.Vanaheimr.Hermod;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
@@ -42,15 +41,6 @@ namespace cloud.charging.open.protocols.S2.Tests.WebSockets
         #region Helpers
 
         private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
-
-        private static IPPort FreePort()
-        {
-            var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
-            listener.Start();
-            var port = ((IPEndPoint) listener.LocalEndpoint).Port;
-            listener.Stop();
-            return IPPort.Parse((UInt16) port);
-        }
 
         /// <summary>
         /// Poll until the condition holds or <see cref="Wait"/> elapses (then fail). The RM sends its
@@ -97,7 +87,7 @@ namespace cloud.charging.open.protocols.S2.Tests.WebSockets
             public Fixture()
             {
 
-                Port    = FreePort();
+                Port    = TestPorts.FreePort();
                 Server  = new S2WebSocketServer(IPv4Address.Parse("127.0.0.1"), Port, EnergyManagementRole.CEM);
 
                 Server.OnSessionStarted += (ts, server, session, identity) => { Started.TrySetResult((session, identity)); return Task.CompletedTask; };

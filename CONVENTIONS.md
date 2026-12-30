@@ -194,6 +194,8 @@ the error response mentions the rule.
   (5) one negative test per semantic rule of §5.
 * Use `JObject.Parse("""…""")` raw string literals for hand-written JSON.
 * NUnit 4 constraint syntax (`Assert.That(x, Is.EqualTo(y))`), no classic asserts.
+* A test that needs a TCP port takes it from `TestPorts.FreePort()`, never from a throwaway listener on port 0: such a
+  port is anybody's again before the server binds it.
 * Do not run `dotnet build`/`dotnet test` concurrently with other writers of this repository;
   the integration step builds and runs everything.
 

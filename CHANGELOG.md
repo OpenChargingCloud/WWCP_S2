@@ -215,6 +215,9 @@ independent of the S2 JSON and S2 Connect versions it implements.
   401. This holds within one server; several servers sharing a store of their own still need it to be guarded there.
 - The nightly's drift report names the upstream commits again. The container had no git, so `actions/checkout`
   downloaded archives and reported no commit; the column was empty.
+- The tests no longer fail now and then with "Address already in use". A test server took a port of the ephemeral range
+  that had been free a moment ago, and another process could get it before the server did. `TestPorts` hands out ports
+  below that range and reserves them against other test runs.
 
 ### Fixed (after the phase 0–3 code review)
 
