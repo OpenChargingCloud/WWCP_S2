@@ -64,7 +64,7 @@ namespace cloud.charging.open.protocols.S2.Tests
             var port = UnreservedPort();
 
             // Another process that has chosen the port, but does not listen there yet.
-            using (new Mutex(false, TestPorts.ReservationName(port)))
+            using (TestPorts.OpenReservation(port, out _))
                 Assert.That(TestPorts.TryReserve(port),  Is.False, "reserved elsewhere");
 
             Assert.That(TestPorts.TryReserve(port),      Is.True,  "the other test run has ended");
@@ -85,7 +85,14 @@ namespace cloud.charging.open.protocols.S2.Tests
 
             using (var server = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp))
             {
+
                 server.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Parse(Address), port));
+
+                // Linux takes a port for used only once somebody listens there. On Windows the
+                // bind is enough, and listening on all addresses would make the firewall ask.
+                if (!OperatingSystem.IsWindows())
+                    server.Listen();
+
                 Assert.That(TestPorts.TryReserve(port),  Is.False, "somebody uses it");
             }
 
@@ -107,7 +114,7 @@ namespace cloud.charging.open.protocols.S2.Tests
             for (var port = (UInt16) (TestPorts.First - 1); port > TestPorts.First - 1000; port--)
             {
 
-                using var reservation = new Mutex(false, TestPorts.ReservationName(port), out var isNew);
+                using var reservation = TestPorts.OpenReservation(port, out var isNew);
 
                 if (!isNew)
                     continue;

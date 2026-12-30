@@ -107,8 +107,7 @@ namespace cloud.charging.open.protocols.S2.Tests
 
             try
             {
-                // Only the existence of the mutex counts, nobody ever waits for it.
-                reservation = new Mutex(false, ReservationName(Port), out isNew);
+                reservation = OpenReservation(Port, out isNew);
             }
             catch (UnauthorizedAccessException)
             {
@@ -131,14 +130,26 @@ namespace cloud.charging.open.protocols.S2.Tests
 
         #endregion
 
-        #region (internal) ReservationName(Port)
+        #region (internal) OpenReservation(Port, out IsNew)
 
         /// <summary>
-        /// The name of the system-wide mutex that reserves the given port.
+        /// Open the system-wide mutex that reserves the given port. Only its existence counts,
+        /// nobody ever waits for it.
+        ///
+        /// Its scope is given explicitly, as ports are shared by all users of a machine. The
+        /// default of .NET is the current user only, and on Linux that also needs a private
+        /// XDG_RUNTIME_DIR, which WSL does not have: every reservation would fail there.
         /// </summary>
         /// <param name="Port">A TCP port.</param>
-        internal static String ReservationName(UInt16 Port)
-            => $@"Global\WWCP_S2-test-port-{Port}";
+        /// <param name="IsNew">Whether nobody else had reserved the port.</param>
+        internal static Mutex OpenReservation(UInt16 Port, out Boolean IsNew)
+            => new (false,
+                    $"WWCP_S2-test-port-{Port}",
+                    new NamedWaitHandleOptions {
+                        CurrentUserOnly    = false,
+                        CurrentSessionOnly = false
+                    },
+                    out IsNew);
 
         #endregion
 
@@ -148,6 +159,10 @@ namespace cloud.charging.open.protocols.S2.Tests
         /// Whether nobody uses the port on any IPv4 address. An exclusive bind to all addresses
         /// finds more than one to loopback: Windows admits the latter next to a server that
         /// listens on all addresses. The socket never listens, so no firewall asks about it.
+        ///
+        /// Linux refuses the bind only when somebody listens on the port: .NET binds with
+        /// SO_REUSEADDR there. A server between its bind and its listen is therefore not seen,
+        /// but when it took its port from here, the reservation covers it.
         /// </summary>
         private static Boolean IsFree(UInt16 Port)
         {
