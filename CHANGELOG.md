@@ -176,7 +176,7 @@ independent of the S2 JSON and S2 Connect versions it implements.
 - The pins move to Hermod `499ab033`, MetrologicalCBOR.NET `02d0f14b` and TOTP.NET `e22aef5e`; the test project takes
   JsonSchema.Net 9.7.3, Microsoft.Extensions.TimeProvider.Testing 11.1.0, Microsoft.NET.Test.Sdk 18.13.0,
   NUnit.Analyzers 4.16.0 and NUnit3TestAdapter 6.4.0.
-- The pins move to Styx `a47587d9`, Hermod `019e8e1c` and MetrologicalCBOR.NET `9ba4418c`; nothing in WWCP S2 had to
+- The pins move to Styx `a47587d9`, Hermod `909a4271` and MetrologicalCBOR.NET `9ba4418c`; nothing in WWCP S2 had to
   change for them.
 
 ### Fixed
