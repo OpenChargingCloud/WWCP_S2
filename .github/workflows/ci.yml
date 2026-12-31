@@ -196,12 +196,15 @@ jobs:
           dotnet pack WWCP_S2/WWCP_S2.csproj --configuration Release --no-build -o artifacts/package
           package=$(ls artifacts/package/*.nupkg)
           echo "Contents of $package:"
-          unzip -Z1 "$package"
+          # Read the list once and completely: "unzip | grep -q" fails now and then, as grep
+          # leaves at the first match and pipefail reports the SIGPIPE of unzip.
+          entries=$(unzip -Z1 "$package")
+          echo "$entries"
 
           # The readme PackageReadmeFile points at, the notices and the targets that tell a
           # consumer about Styx and Hermod all have to be exactly where they are expected.
           for entry in README.md THIRD-PARTY-NOTICES.md buildTransitive/cloud.charging.open.protocols.S2.targets lib/net11.0/cloud.charging.open.protocols.S2.dll lib/net11.0/cloud.charging.open.protocols.S2.xml; do
-            unzip -Z1 "$package" | grep -qxF "$entry" || { echo "::error::The package does not contain '$entry'."; exit 1; }
+            grep -qxF "$entry" <<< "$entries" || { echo "::error::The package does not contain '$entry'."; exit 1; }
           done
 
           echo "Dependencies:"
