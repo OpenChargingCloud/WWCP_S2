@@ -180,6 +180,8 @@ independent of the S2 JSON and S2 Connect versions it implements.
   change for them.
 - `AGENTS.md` tells a coding agent where things are, how to build and test, and which rules to keep; `CLAUDE.md`
   imports it.
+- The pin moves to Hermod `7c5a71f2`, whose TCP server on 127.0.0.1 names its port before it is started; nothing in
+  WWCP S2 had to change for it.
 
 ### Fixed
 
