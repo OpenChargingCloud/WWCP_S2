@@ -180,8 +180,10 @@ independent of the S2 JSON and S2 Connect versions it implements.
   change for them.
 - `AGENTS.md` tells a coding agent where things are, how to build and test, and which rules to keep; `CLAUDE.md`
   imports it.
-- The pin moves to Hermod `85d595f7`, whose TCP server on 127.0.0.1 names its port before it is started; nothing in
-  WWCP S2 had to change for it.
+- The pins move to Hermod `ddb5d7f3` and MetrologicalCBOR.NET `03376915`; nothing in WWCP S2 had to change for them.
+  A server of Hermod has its port for itself now, on Windows too. Of a port that is taken Windows may therefore say
+  `AccessDenied` instead of `AddressAlreadyInUse`. A server on 127.0.0.1 names its port before it is started.
+- The test project takes NUnit 5.1.0 and NUnit.Analyzers 4.17.0.
 
 ### Fixed
 
